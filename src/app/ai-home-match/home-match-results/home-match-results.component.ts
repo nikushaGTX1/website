@@ -533,7 +533,16 @@ export class HomeMatchResultsComponent implements OnChanges {
       )
       .map(([label, minutes, icon]) => ({ label, minutes: Math.round(minutes), icon }))
       .sort((a, b) => first(a.label) - first(b.label) || a.minutes - b.minutes);
-    if (!value.length) {
+    // The student's own campus before its walk is measured on the server: said plainly
+    // (minutes -1 = "Not measured yet") instead of showing another, nearer university.
+    if (
+      this.profile.studentUniversityMode === 'NearUniversity' &&
+      !value.some((place) => place.label === 'Your university') &&
+      !apartment.destinationWalkingMinutes
+    ) {
+      value.unshift({ label: 'Your university', minutes: -1, icon: 'fa-graduation-cap' });
+    }
+    if (!value.some((place) => place.minutes >= 0)) {
       // Match results can arrive without walking data; load the full listing once, then rebuild.
       queueMicrotask(() => this.enrichApartment(result));
       return value;

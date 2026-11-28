@@ -117,12 +117,17 @@ function checkLocation(apartment: HomeMatchApartment, profile: HomeMatchProfile)
 }
 
 function checkBedrooms(apartment: HomeMatchApartment, profile: HomeMatchProfile): Check {
-  // A studio (0) counts as 1 bedroom, both in the request and in the listing.
-  const wanted = selectedBedrooms(profile).map((count) => Math.max(1, count));
+  // A studio (exactly 0) counts as 1 bedroom, both in the request and in the listing.
+  const wanted = selectedBedrooms(profile)
+    .filter((count) => Number.isFinite(count) && count >= 0)
+    .map((count) => (count === 0 ? 1 : count));
   // Empty = "Let AI decide" or not asked (purchase flow may skip it).
   if (!wanted.length) return 'pass';
   if (apartment.bedrooms === null || apartment.bedrooms === undefined) return 'unknown';
-  const count = Math.max(1, Number(apartment.bedrooms));
+  const raw = Number(apartment.bedrooms);
+  // A broken count (negative, not a number) is not verifiable: shown as "confirm", never as a studio.
+  if (!Number.isFinite(raw) || raw < 0) return 'unknown';
+  const count = raw === 0 ? 1 : raw;
   // Strict: never fewer than requested, at most 3 more (2 requested: 2-5). Same rule in the API (BedroomRule).
   return count >= Math.min(...wanted) && count <= Math.max(...wanted) + 3 ? 'pass' : 'fail';
 }

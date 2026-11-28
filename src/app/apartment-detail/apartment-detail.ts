@@ -1680,9 +1680,9 @@ export class ApartmentDetail implements OnInit, OnDestroy {
     const driving = nearbyDriveMinutes(apartment);
     const withMode = places.map((place) => {
       // Only universities from the approved list count; training centres are left out.
-      // A chosen university replaces the generic nearest one (it could be a different school).
-      const chosenShown = places.some((item) => item.key === 'chosenUniversityMinutes');
-      if (place.key === 'universityDistanceMinutes' && (chosenShown || !isListedUniversity(names[place.key]))) {
+      // A student who chose a university (or said it does not matter) never sees the nearest
+      // one: it can be a different school. Their own campus shows as "Your university".
+      if (place.key === 'universityDistanceMinutes' && (this.studentAnsweredUniversity || !isListedUniversity(names[place.key]))) {
         return { ...place, minutes: undefined, mode: 'walk' };
       }
       const walk = Number(place.minutes);
@@ -1715,6 +1715,13 @@ export class ApartmentDetail implements OnInit, OnDestroy {
     const profile = this.homeMatch.profile;
     const choice = UNIVERSITY_CHOICES.find((item) => item.id === profile.studentUniversityId);
     return universityName(choice, this.translation.language$.value);
+  }
+
+  /** The Velven Match student answered "Near my university", "Metro flexibility" or "Does not matter". */
+  private get studentAnsweredUniversity(): boolean {
+    if (!this.homeMatch.profile.propertyGoal) this.homeMatch.restoreFromSession();
+    const profile = this.homeMatch.profile;
+    return !!profile.lifestyles?.includes('Student') && !!profile.studentUniversityMode;
   }
 
   private chosenUniversityPlace(apartment: Apartment): Array<{ key: string; label: string; icon: string; minutes: number | undefined }> {

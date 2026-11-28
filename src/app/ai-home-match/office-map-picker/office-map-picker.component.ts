@@ -113,9 +113,12 @@ export class OfficeMapPickerComponent implements AfterViewInit, OnDestroy {
     this.searching = true;
     this.notFound = false;
     try {
-      // Shared cache: the same address is looked up once per browser (30 days); the point is
-      // then saved in the client's profile and matching only reads it.
-      const hit = await geocodeCached({ address: query, region: 'ge', bounds: { north: 41.85, south: 41.6, east: 45.0, west: 44.65 } });
+      // Looked up once per page visit; the office address is personal, so it is never written
+      // to browser storage. The point is saved in the client's profile and matching only reads it.
+      const hit = await geocodeCached(
+        { address: query, region: 'ge', bounds: { north: 41.85, south: 41.6, east: 45.0, west: 44.65 } },
+        { persist: false },
+      );
       this.zone.run(() => (hit ? this.choose({ lat: hit.lat, lng: hit.lng }) : (this.notFound = true)));
     } catch {
       this.zone.run(() => (this.notFound = true));

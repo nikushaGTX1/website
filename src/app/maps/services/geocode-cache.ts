@@ -77,10 +77,22 @@ function cacheKey(request: google.maps.GeocoderRequest): string {
  * used to geocode on its own and forget the answer, which made one Explore visit send
  * ~50 Geocoding requests for the same few addresses.
  */
-export function geocodeCached(request: google.maps.GeocoderRequest): Promise<GeocodeHit | null> {
+/** Personal addresses (a client's office): kept for this page visit only, never written to storage. */
+const memoryOnly = new Map<string, GeocodeHit | null>();
+
+export function geocodeCached(
+  request: google.maps.GeocoderRequest,
+  options: { persist?: boolean } = {},
+): Promise<GeocodeHit | null> {
+  const persist = options.persist !== false;
   const key = cacheKey(request);
-  const saved = readStore()[key];
+  if (!persist && memoryOnly.has(key)) return Promise.resolve(memoryOnly.get(key) ?? null);
+  const saved = persist ? readStore()[key] : undefined;
   if (saved && saved.expires > Date.now()) return Promise.resolve(saved.hit);
+  const remember = (hit: GeocodeHit | null, lifetime: number): void => {
+    if (persist) writeStore(key, hit, lifetime);
+    else memoryOnly.set(key, hit);
+  };
   const running = inFlight.get(key);
   if (running) return running;
 
@@ -90,7 +102,7 @@ export function geocodeCached(request: google.maps.GeocoderRequest): Promise<Geo
       const response = await geocoder.geocode(request);
       const match = response.results[0];
       if (!match) {
-        writeStore(key, null, MISS_LIFETIME_MS);
+        remember(null, MISS_LIFETIME_MS);
         return null;
       }
       const viewport = match.geometry.viewport;
@@ -107,11 +119,11 @@ export function geocodeCached(request: google.maps.GeocoderRequest): Promise<Geo
             }
           : null,
       };
-      writeStore(key, hit, HIT_LIFETIME_MS);
+      remember(hit, HIT_LIFETIME_MS);
       return hit;
     } catch (error) {
       // Only "no such address" is remembered; quota or network errors may pass.
-      if ((error as { code?: string })?.code === 'ZERO_RESULTS') writeStore(key, null, MISS_LIFETIME_MS);
+      if ((error as { code?: string })?.code === 'ZERO_RESULTS') remember(null, MISS_LIFETIME_MS);
       return null;
     } finally {
       inFlight.delete(key);

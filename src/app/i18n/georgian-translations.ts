@@ -1750,6 +1750,7 @@ const GEORGIAN_TRANSLATIONS = new Map<string, string>([
   ['feels like you.', 'გერგებათ.'],
   ['Velven Match', 'Velven Match'],
   ['Find My Match', 'იპოვეთ თქვენი სახლი'],
+  ['Not measured yet', 'ჯერ არ არის გაზომილი'],
   ['Modern apartment', 'თანამედროვე ბინა'],
   ['Vintage apartment', 'ვინტაჟური ბინა'],
   ['Near my office', 'ჩემს ოფისთან ახლოს'],
