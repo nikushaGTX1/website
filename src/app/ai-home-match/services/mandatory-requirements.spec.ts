@@ -117,9 +117,9 @@ for (const [max, ceiling] of [[900, 1050], [999, 1149], [1000, 1200], [1400, 160
   });
 }
 
-test('purchases use the same excess table', () => {
-  assert.equal(maxRecommendedPriceUsd(300000, 'Buy'), 300300);
-  assert.equal(withinBudgetCeiling(300301, profile({ propertyGoal: 'Buy', budgetMin: 0, budgetMax: 300000 }), rates), false);
+test('purchases keep their exact maximum (the excess table is for rentals)', () => {
+  assert.equal(maxRecommendedPriceUsd(100000, 'Buy'), 100000);
+  assert.equal(withinBudgetCeiling(100001, profile({ propertyGoal: 'Buy', budgetMin: 0, budgetMax: 100000 }), rates), false);
 });
 
 test('GEL budget equal to $1,000 gets the $200 tolerance', () => {

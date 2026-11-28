@@ -1828,9 +1828,9 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     if (kept.length !== chosen.length) this.profile.topPriorities = kept;
   }
   private generateSuggestedPriorities(): HomeMatchOption[] {
-    // Removed from the choices: metro (now scored for metro users without a rank), clinics,
-    // the city centre, a client-selected point and company lease. The café and playground
-    // variants are one option each.
+    // Removed from the choices: clinics, the city centre, a client-selected point and company
+    // lease. Metro is its own option ("Public transport" is the bus stop). The café and
+    // playground variants are one option each.
     const suggestions = new Map<string, HomeMatchOption>();
     const add = (label: string, value: string, strongest = false): void => {
       if (suggestions.has(value)) return;
@@ -1871,6 +1871,7 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     }
 
     if (this.profile.transportation.includes('Car')) add('Parking', 'Parking');
+    if (this.profile.transportation.includes('Metro')) add('Proximity to metro', 'MetroNearby');
     if (this.profile.transportation.includes('Walking')) {
       add('Everyday services (supermarket, pharmacy)', 'EverydayServicesNearby');
       add('Cafés, restaurants and meeting places', 'CafesNearby');
@@ -1899,7 +1900,9 @@ export class AiHomeMatchPageComponent implements OnDestroy {
       // University priorities exist only for students: the chosen campus, or the nearest one.
       if (this.profile.studentUniversityMode === 'NearUniversity' && this.chosenUniversity) {
         add('Near my selected university', 'UniversityNearby', true);
-      } else if (this.profile.studentUniversityMode !== 'NoPreference' && this.profile.studentUniversityMode !== 'NearMetro') {
+      } else if (this.profile.studentUniversityMode === 'NearMetro') {
+        add('Proximity to metro', 'MetroNearby', true);
+      } else if (this.profile.studentUniversityMode !== 'NoPreference') {
         add('Proximity to university', 'UniversityNearby');
       }
       add('Public transport (bus stop)', 'PublicTransportNearby');
@@ -1922,6 +1925,7 @@ export class AiHomeMatchPageComponent implements OnDestroy {
 
     // Always offer enough meaningful choices to complete a five-item ranking.
     add('Everyday services (supermarket, pharmacy)', 'EverydayServicesNearby');
+    add('Proximity to metro', 'MetroNearby');
     add('Public transport (bus stop)', 'PublicTransportNearby');
     add('GYM', 'GymNearby');
     add('Proximity to park', 'ParkNearby');

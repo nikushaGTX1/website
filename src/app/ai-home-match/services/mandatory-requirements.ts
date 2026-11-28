@@ -304,11 +304,12 @@ export function budgetExcessLimitUsd(maxUsd: number): number {
   return maxUsd >= 2000 ? 300 : maxUsd >= 1000 ? 200 : 150;
 }
 
-/** Highest price (USD) Velven Match may show for a maximum budget (USD). */
-export function maxRecommendedPriceUsd(maxUsd: number, _goal?: HomeMatchProfile['propertyGoal']): number {
+/** Highest price (USD) Velven Match may show for a maximum budget (USD). Rentals only. */
+export function maxRecommendedPriceUsd(maxUsd: number, goal?: HomeMatchProfile['propertyGoal']): number {
   // Cents precision, so a GEL budget converting to exactly $1,000 is not read as $1,000.0001.
   const max = Math.round(maxUsd * 100) / 100;
-  if (max <= 0) return max;
+  // A purchase keeps its exact maximum (+$300 on $100,000 means nothing).
+  if (goal !== 'Rent' || max <= 0) return max;
   return max + budgetExcessLimitUsd(max);
 }
 
@@ -463,11 +464,25 @@ export function compareCheaperFits(a: { apartment: HomeMatchApartment }, b: { ap
   return Number(b.apartment.price) - Number(a.apartment.price);
 }
 
-/** Homes inside the budget before over-budget ones (their score already carries the excess penalty). */
+/**
+ * Inside the budget first; over-budget homes after, the further over the further down, in $50
+ * steps ($1-$50 over, then $51-$100...). Inside one step the points decide.
+ */
 export function budgetRank(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
   const { max } = budgetRangeUsd(profile);
   const price = Number(apartment.price);
-  return max !== null && price > max + 0.005 ? 1 : 0;
+  if (max === null || !(price > max + 0.005)) return 0;
+  return 1 + Math.ceil((price - max) / 50);
+}
+
+/**
+ * "Homes in nearby neighbourhoods": the only thing wrong is the district. Velven Match continues
+ * its list with them (nearest district first, then budget, then points) instead of hiding them
+ * among the alternatives; Velven Discover shows the same homes.
+ */
+export function isNeighbourhoodFit(requirement: { status?: RequirementStatus; mismatches?: string[] } | undefined): boolean {
+  const notes = requirement?.mismatches ?? [];
+  return requirement?.status === 'alternative' && notes.length > 0 && notes.every((note) => note.startsWith('Location:'));
 }
 
 export function petConfirmationRank(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {

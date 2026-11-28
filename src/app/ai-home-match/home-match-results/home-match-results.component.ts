@@ -27,6 +27,7 @@ import {
   compareMatchOrder,
   compareCheaperFits,
   isCheaperFit,
+  isNeighbourhoodFit,
   formatBudgetAmount,
   selectedPets,
 } from '../services/mandatory-requirements';
@@ -295,8 +296,17 @@ export class HomeMatchResultsComponent implements OnChanges {
       .sort(compareCheaperFits);
   }
 
+  /**
+   * Homes whose only miss is the district: the list continues with them, nearest neighbourhood
+   * first, then budget, then points (same order as compareMatchOrder).
+   */
+  get neighbourhoodMatches(): HomeMatchResult[] {
+    return this.byStatus('alternative').filter((result) => isNeighbourhoodFit(result.requirement));
+  }
+
   get alternativeMatches(): HomeMatchResult[] {
-    return this.byStatus('alternative').filter((result) => !isCheaperFit(result.requirement, result.satisfiedPriorityCount, this.profile));
+    return this.byStatus('alternative').filter((result) =>
+      !isCheaperFit(result.requirement, result.satisfiedPriorityCount, this.profile) && !isNeighbourhoodFit(result.requirement));
   }
 
   /** "$2,000" for the cheaper-homes heading. */
@@ -465,14 +475,16 @@ export class HomeMatchResultsComponent implements OnChanges {
     image.src = '/property-placeholder.svg';
   }
 
-  cardLabel(kind: 'exact' | 'confirm' | 'alternative' | 'cheaper', index: number): string {
+  cardLabel(kind: 'exact' | 'confirm' | 'alternative' | 'cheaper' | 'nearby', index: number): string {
+    if (kind === 'nearby') return 'Nearby neighbourhood';
     if (kind === 'cheaper') return 'Below your budget';
     if (kind === 'confirm') return 'Needs confirmation';
     if (kind === 'alternative') return 'Alternative';
     return this.rankLabel(index);
   }
 
-  cardHeadline(kind: 'exact' | 'confirm' | 'alternative' | 'cheaper', index: number): string {
+  cardHeadline(kind: 'exact' | 'confirm' | 'alternative' | 'cheaper' | 'nearby', index: number): string {
+    if (kind === 'nearby') return 'In a nearby neighbourhood; everything else fits';
     if (kind === 'cheaper') return 'Cheaper than your minimum budget, and it fits your priorities';
     if (kind === 'confirm') return 'Possible match. Please confirm the details below.';
     if (kind === 'alternative') return 'Does not meet all of your requirements';

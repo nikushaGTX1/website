@@ -131,9 +131,9 @@
           <img [src]="(sources[0]) | photoUrl" [class.placeholder-image]="sources[0] === '/property-placeholder.svg'" [alt]="(result.apartment | listingTitle) + ' photo ' + (i + 1)" [attr.loading]="i ? 'lazy' : null" (error)="onSlideError($event, result, sources)" />
         </div>
       </div>
-      <span class="mc-number" *ngIf="kind !== 'alternative' && kind !== 'cheaper'" [attr.aria-label]="'Match number ' + (matchIndex + 1)" data-no-translate>{{ matchIndex + 1 }}</span>
+      <span class="mc-number" *ngIf="kind !== 'alternative' && kind !== 'cheaper' && kind !== 'nearby'" [attr.aria-label]="'Match number ' + (matchIndex + 1)" data-no-translate>{{ matchIndex + 1 }}</span>
       <span class="mc-rank" [attr.data-kind]="kind">
-        <i class="fa-solid" [ngClass]="kind === 'exact' ? (matchIndex === 0 ? 'fa-crown' : 'fa-medal') : kind === 'confirm' ? 'fa-circle-question' : kind === 'cheaper' ? 'fa-tags' : 'fa-shuffle'" aria-hidden="true"></i>
+        <i class="fa-solid" [ngClass]="kind === 'exact' ? (matchIndex === 0 ? 'fa-crown' : 'fa-medal') : kind === 'confirm' ? 'fa-circle-question' : kind === 'cheaper' ? 'fa-tags' : kind === 'nearby' ? 'fa-map-location-dot' : 'fa-shuffle'" aria-hidden="true"></i>
         <span>{{ cardLabel(kind, matchIndex) }}</span>
       </span>
       <ng-container *ngIf="gallery(result).length > 1">
@@ -145,7 +145,7 @@
     </div>
 
     <div class="mc-verdict" [attr.data-kind]="kind">
-      <i class="fa-solid" [ngClass]="kind === 'exact' ? 'fa-circle-check' : kind === 'confirm' ? 'fa-circle-info' : kind === 'cheaper' ? 'fa-tags' : 'fa-triangle-exclamation'" aria-hidden="true"></i>
+      <i class="fa-solid" [ngClass]="kind === 'exact' ? 'fa-circle-check' : kind === 'confirm' ? 'fa-circle-info' : kind === 'cheaper' ? 'fa-tags' : kind === 'nearby' ? 'fa-map-location-dot' : 'fa-triangle-exclamation'" aria-hidden="true"></i>
       <span>{{ cardHeadline(kind, matchIndex) }}</span>
     </div>
     <p class="mc-budget-note" *ngIf="budgetNote(result) as note" role="note">
@@ -224,6 +224,19 @@
   <ng-container *ngFor="let result of rankedMatches; let i = index">
     <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: result.requirement?.status ?? 'exact' }"></ng-container>
   </ng-container>
+  <ng-container *ngIf="neighbourhoodMatches.length">
+    <header class="results-section-head nearby">
+      <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-map-location-dot"></i></span>
+      <div>
+        <h2>Homes in nearby neighbourhoods</h2>
+        <p>Everything else fits. Nearest neighbourhood first, then your budget and priorities.</p>
+      </div>
+      <span class="rsh-count" data-no-translate>{{ neighbourhoodMatches.length }}</span>
+    </header>
+    <ng-container *ngFor="let result of neighbourhoodMatches; let i = index">
+      <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: 'nearby' }"></ng-container>
+    </ng-container>
+  </ng-container>
   <ng-container *ngIf="cheaperMatches.length">
     <header class="results-section-head cheaper">
       <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-tags"></i></span>
@@ -240,7 +253,7 @@
   <button
     type="button"
     class="alternatives-card"
-    *ngIf="(rankedMatches.length || cheaperMatches.length) && alternativeMatches.length && !showAlternatives"
+    *ngIf="(rankedMatches.length || cheaperMatches.length || neighbourhoodMatches.length) && alternativeMatches.length && !showAlternatives"
     (click)="showAlternatives = true"
   >
     <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-shuffle"></i></span>

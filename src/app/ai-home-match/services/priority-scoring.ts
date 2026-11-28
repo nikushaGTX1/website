@@ -16,6 +16,7 @@ import { parkingTypeLabel } from '../../utils/parking-cost';
 const PRIORITY_MULTIPLIERS = [5, 4, 3, 2, 1] as const;
 
 const PRIORITY_LABELS: Record<string, string> = {
+  MetroNearby: 'Proximity to metro',
   OfficeNearby: 'Near my office',
   SchoolNearby: 'Proximity to school',
   KindergartenNearby: 'Proximity to kindergarten',
@@ -43,7 +44,7 @@ export const STYLE_PRIORITY: Record<string, string> = { Modern: 'ModernStyle', V
  * every other priority (balcony, parking, quiet street...) is matched when it is true.
  */
 const DISTANCE_PRIORITIES = new Set([
-  'OfficeNearby', 'SchoolNearby', 'KindergartenNearby', 'GymNearby', 'ParkNearby', 'UniversityNearby',
+  'MetroNearby', 'OfficeNearby', 'SchoolNearby', 'KindergartenNearby', 'GymNearby', 'ParkNearby', 'UniversityNearby',
   'SupermarketNearby', 'PharmacyNearby', 'EverydayServicesNearby', 'PlaygroundNearby',
   'PublicTransportNearby', 'CafesNearby', 'EntertainmentNearby',
 ]);
@@ -56,7 +57,7 @@ const MERGED_PRIORITIES: Record<string, string> = {
   MeetingPlacesNearby: 'CafesNearby',
   StudySpacesNearby: 'CafesNearby',
 };
-const REMOVED_PRIORITIES = new Set(['MetroNearby', 'ClinicNearby', 'CityCenterNearby', 'SelectedLocationNearby', 'CompanyLeaseAvailable']);
+const REMOVED_PRIORITIES = new Set(['ClinicNearby', 'CityCenterNearby', 'SelectedLocationNearby', 'CompanyLeaseAvailable']);
 
 /** The client's ranked priorities (top 5) in today's codes, without duplicates. */
 export function rankedPriorities(profile: HomeMatchProfile): string[] {
@@ -140,6 +141,11 @@ function meanMinutes(...values: Array<number | null | undefined>): number | unde
   return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : undefined;
 }
 
+/** Cafés, restaurants and meeting places: mean of the café and restaurant walks (whichever exist). */
+export function cafesMinutes(apartment: HomeMatchApartment): number | undefined {
+  return meanMinutes(apartment.cafeDistanceMinutes, apartment.restaurantDistanceMinutes);
+}
+
 /** Arithmetic mean of the supermarket and pharmacy walks; uses whichever exists if only one is measured. */
 export function everydayServicesMinutes(apartment: HomeMatchApartment): number | undefined {
   return meanMinutes(apartment.groceryDistanceMinutes, apartment.pharmacyDistanceMinutes);
@@ -183,12 +189,13 @@ export function officeWalkingMinutes(apartment: HomeMatchApartment, profile: Hom
 }
 
 /**
- * Walking minutes behind a distance priority (saved at upload; office from the two map
- * points). An owner's "nearby" tick counts as an 18-minute walk when nothing was measured.
+ * Walking minutes behind a distance priority: only walks measured by the server at upload
+ * (the office from the two map points). Nothing measured = not available (0 points).
  */
 export function priorityMinutes(priority: string, apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
-  const tick = (...tags: string[]) => (tags.some((tag) => hasTag(apartment, tag)) ? 18 : undefined);
   switch (priority) {
+    case 'MetroNearby':
+      return apartment.metroDistanceMinutes ?? undefined;
     case 'OfficeNearby':
       return officeWalkingMinutes(apartment, profile);
     case 'SchoolNearby':
@@ -200,8 +207,8 @@ export function priorityMinutes(priority: string, apartment: HomeMatchApartment,
     case 'ParkNearby':
       return apartment.parkDistanceMinutes ?? undefined;
     case 'PlaygroundNearby':
-      // Children's or sports playground: measured with the nearest park.
-      return apartment.parkDistanceMinutes ?? tick('Playground nearby');
+      // Children's or sports playground: the nearest playground (Google "playground").
+      return apartment.playgroundDistanceMinutes ?? undefined;
     case 'UniversityNearby':
       // The chosen campus when the student picked one, else the nearest listed university.
       return profile.studentUniversityMode === 'NearUniversity'
@@ -210,12 +217,11 @@ export function priorityMinutes(priority: string, apartment: HomeMatchApartment,
     case 'SupermarketNearby':
     case 'PharmacyNearby':
     case 'EverydayServicesNearby':
-      return everydayServicesMinutes(apartment) ?? tick('Everyday services nearby');
+      return everydayServicesMinutes(apartment);
     case 'PublicTransportNearby':
       return apartment.busStopDistanceMinutes ?? undefined;
     case 'CafesNearby':
-      // Cafés, café-restaurants and meeting places: the mean of the café walks measured.
-      return meanMinutes(apartment.cafeDistanceMinutes) ?? tick('Cafe nearby', 'Cafés / coworking nearby');
+      return cafesMinutes(apartment);
     case 'EntertainmentNearby':
       // Bars, night clubs, cinemas: the mean walk saved at upload.
       return apartment.entertainmentDistanceMinutes ?? undefined;
@@ -268,7 +274,7 @@ function priorityMatched(priority: string, apartment: HomeMatchApartment, profil
     const minutes = priorityMinutes(priority, apartment, profile);
     return minutes !== undefined && minutes <= 5;
   }
-  if (priority === 'Parking') return hasPrivateParking(apartment);
+  if (priority === 'Parking') return parkingScore(apartment) === 5;
   return scorePriority(priority, apartment, profile) > 0;
 }
 
@@ -301,8 +307,8 @@ export function generalScore(apartment: HomeMatchApartment, profile: HomeMatchPr
     points += walkingDistanceScore(apartment.evChargerDistanceMinutes ?? undefined);
   }
 
-  // Metro (no longer a priority): for metro users, and students who chose "Metro flexibility". Once.
-  if (transport.has('Metro') || (lifestyles.has('Student') && profile.studentUniversityMode === 'NearMetro')) {
+  // Metro not ranked: for metro users, and students who chose "Metro flexibility". Once.
+  if (!ranked.has('MetroNearby') && (transport.has('Metro') || (lifestyles.has('Student') && profile.studentUniversityMode === 'NearMetro'))) {
     points += walkingDistanceScore(apartment.metroDistanceMinutes ?? undefined);
   }
 
@@ -315,10 +321,10 @@ export function generalScore(apartment: HomeMatchApartment, profile: HomeMatchPr
     points += 6;
   }
 
-  // Sporty: gym and park walks, unless ranked (the park is also what a ranked playground measures).
+  // Sporty: gym and park walks, unless that one is ranked.
   if (lifestyles.has('Athlete')) {
     if (!ranked.has('GymNearby')) points += walkingDistanceScore(apartment.gymDistanceMinutes ?? undefined);
-    if (!ranked.has('ParkNearby') && !ranked.has('PlaygroundNearby')) points += walkingDistanceScore(apartment.parkDistanceMinutes ?? undefined);
+    if (!ranked.has('ParkNearby')) points += walkingDistanceScore(apartment.parkDistanceMinutes ?? undefined);
   }
 
   // Student who did not answer which university: the nearest listed one, unless ranked.
@@ -327,10 +333,11 @@ export function generalScore(apartment: HomeMatchApartment, profile: HomeMatchPr
   }
 
   if (lifestyles.has('SocialLifestyle') && !ranked.has('CafesNearby')) {
-    points += walkingDistanceScore(meanMinutes(apartment.cafeDistanceMinutes));
+    points += walkingDistanceScore(cafesMinutes(apartment));
   }
 
-  if (lifestyles.has('HostsGuests') && ((apartment.bedrooms ?? 0) >= 2 || (apartment.sizeSquareMeters ?? 0) >= 80)) {
+  // Hosts guests: room for company, by floor area (bedrooms are a filter, not points).
+  if (lifestyles.has('HostsGuests') && (apartment.sizeSquareMeters ?? 0) >= 80) {
     points += 5;
   }
 

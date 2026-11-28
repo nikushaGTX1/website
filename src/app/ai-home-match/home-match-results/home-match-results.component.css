@@ -1041,3 +1041,10 @@ h1 {
   .results-section-head h2 { font-size: 17px; }
 }
 .results .results-section-head h2, .results .results-section-head p, .results .alternatives-card { text-align: left; }
+
+/* Nearby neighbourhoods: the list continues past the chosen districts. */
+.results-section-head.nearby { background: #eef5ff; border-color: #cfe0fb; }
+.results-section-head.nearby .rsh-icon { background: #2563eb; }
+.results-section-head.nearby .rsh-count { color: #2563eb; border-color: #cfe0fb; }
+.mc-rank[data-kind='nearby'] i { color: #2563eb; }
+.mc-verdict[data-kind='nearby'] { background: #eef5ff; color: #1e4fb8; }

@@ -73,6 +73,10 @@ export interface HomeMatchApartment {
   evChargerDistanceMinutes?: number;
   /** Nearest bus stop (Velven Match "Public transport"), saved at upload. */
   busStopDistanceMinutes?: number | null;
+  /** Nearest playground, saved at upload. */
+  playgroundDistanceMinutes?: number | null;
+  /** Nearest restaurant, saved at upload (averaged with the café). */
+  restaurantDistanceMinutes?: number | null;
   /** Mean walk to the nearest bar, night club and cinema, saved at upload. */
   entertainmentDistanceMinutes?: number | null;
   pharmacyDistanceMinutes?: number;

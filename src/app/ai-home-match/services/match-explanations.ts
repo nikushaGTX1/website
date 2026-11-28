@@ -116,7 +116,8 @@ export function explainHomeMatch(
       case 'Workspace': push(workspace('Room to work from home', 'fa-laptop')); break;
       case 'ParkNearby':
         push(near('parkDistanceMinutes', 'Park', dog ? 'To walk your dog' : kids ? 'Outdoor space for your children' : 'For your daily walks', 'fa-tree')); break;
-      case 'PlaygroundNearby': push(near('parkDistanceMinutes', 'Playground', "Children's or sports playground", 'fa-child-reaching')); break;
+      case 'PlaygroundNearby': push(near('playgroundDistanceMinutes', 'Playground', "Children's or sports playground", 'fa-child-reaching')); break;
+      case 'MetroNearby': push(near('metroDistanceMinutes', 'Metro', 'One of your top priorities', 'fa-train-subway')); break;
       case 'GymNearby': push(near('gymDistanceMinutes', 'Gym', 'For your workouts', 'fa-dumbbell')); break;
       case 'PublicTransportNearby': push(near('busStopDistanceMinutes', 'Bus stop', 'To get around the city without a car', 'fa-bus')); break;
       case 'SchoolNearby': push(near('schoolDistanceMinutes', 'School', 'For your children', 'fa-school')); break;
@@ -227,8 +228,8 @@ function preferencePlaces(apartment: HomeMatchApartment, p: HomeMatchProfile): A
   offer('parkDistanceMinutes', 'Park', 'fa-tree', [
     [dog, 'Great for walking your dog'],
     [
-      hasKids && priorities.has('PlaygroundNearby'),
-      'Playground and outdoor space for your children',
+      hasKids,
+      'Outdoor space for your children',
     ],
     [lifestyles.has('Athlete'), 'Matches your outdoor lifestyle'],
     [priorities.has('ParkNearby'), 'One of your top priorities'],
@@ -269,7 +270,7 @@ function preferencePlaces(apartment: HomeMatchApartment, p: HomeMatchProfile): A
     [everyday, 'Everyday services close by'],
   ]);
   offer('metroDistanceMinutes', 'Metro', 'fa-train-subway', [
-    [p.transportation.includes('Metro'), 'Metro is part of your routine'],
+    [p.transportation.includes('Metro') || priorities.has('MetroNearby'), 'Metro is part of your routine'],
   ]);
   offer('busStopDistanceMinutes', 'Bus stop', 'fa-bus', [
     [priorities.has('PublicTransportNearby'), 'One of your top priorities'],

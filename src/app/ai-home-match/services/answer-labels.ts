@@ -82,7 +82,8 @@ const ANSWER_LABELS: Record<string, string> = {
   Dog: 'Dog',
   Cat: 'Cat',
   Other: 'Other',
-  // Priorities (metro, clinic, city centre, selected place and company lease were removed)
+  // Priorities (clinic, city centre, selected place and company lease were removed)
+  MetroNearby: 'Proximity to metro',
   OfficeNearby: 'Near my office',
   SchoolNearby: 'Proximity to school',
   KindergartenNearby: 'Proximity to kindergarten',
