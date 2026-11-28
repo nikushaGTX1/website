@@ -191,17 +191,20 @@ export class AiHomeMatchPageComponent implements OnDestroy {
   /** Buyers only (question 17): saved as priorities, so the match scoring uses them. */
   readonly dailyPriorityOptions = [
     { value: 'QuietStreet', label: 'Peace and quiet', icon: 'fa-solid fa-leaf' },
-    { value: 'OfficeNearby', label: 'Close to work', icon: 'fa-solid fa-briefcase' },
+    { value: 'OfficeNearby', label: 'Near my office', icon: 'fa-solid fa-briefcase' },
     { value: 'SchoolNearby', label: 'Schools and kindergartens', icon: 'fa-solid fa-school' },
-    { value: 'PublicTransportNearby', label: 'Public transport', icon: 'fa-solid fa-bus' },
+    { value: 'PublicTransportNearby', label: 'Public transport (bus stop)', icon: 'fa-solid fa-bus' },
     { value: 'ParkNearby', label: 'Parks', icon: 'fa-solid fa-tree' },
-    { value: 'EntertainmentNearby', label: 'Places to go out', icon: 'fa-solid fa-champagne-glasses' },
+    { value: 'EntertainmentNearby', label: 'Bars and places to go out', icon: 'fa-solid fa-champagne-glasses' },
   ];
-  /** Daily priorities without public transport when the chosen districts have no metro. */
+  /** "Near my office" only once the client marked the office (Business professional). */
   get dailyPriorityChoices() {
-    return this.chosenDistrictsHaveNoMetro
-      ? this.dailyPriorityOptions.filter((option) => option.value !== 'PublicTransportNearby')
-      : this.dailyPriorityOptions;
+    return this.dailyPriorityOptions.filter((option) => option.value !== 'OfficeNearby' || this.officeMarked);
+  }
+
+  /** The client marked their office on the map (Business professional, "near my office"). */
+  get officeMarked(): boolean {
+    return this.profile.businessMode === 'NearOffice' && this.profile.officeLatitude != null && this.profile.officeLongitude != null;
   }
   /** Buyers only (question 18). */
   readonly futureOptions = [
@@ -441,7 +444,6 @@ export class AiHomeMatchPageComponent implements OnDestroy {
   pendingMapArea = '';
   locationEntries: ApiLocation[] = [];
   locationsLoaded = false;
-  proximitySuggestOpen = false;
   // The map always opens clean (no pre-drawn district boundaries) so the
   // user draws the area manually with the DRAW button, like on Main.
   // Must stay a stable reference: a fresh [] each CD cycle would look like
@@ -462,11 +464,6 @@ export class AiHomeMatchPageComponent implements OnDestroy {
   }
   applyMap(polygon: GeoJsonPolygon): void {
     this.profile.selectedMapArea = polygon;
-    const points = polygon.coordinates[0].slice(0, -1);
-    if (points.length) {
-      this.profile.proximityLongitude = points.reduce((sum, p) => sum + p[0], 0) / points.length;
-      this.profile.proximityLatitude = points.reduce((sum, p) => sum + p[1], 0) / points.length;
-    }
     if (this.pendingMapArea && !this.profile.districts.includes(this.pendingMapArea))
       this.profile.districts.push(this.pendingMapArea);
     this.profile.locationFlexible = false;
@@ -957,7 +954,6 @@ export class AiHomeMatchPageComponent implements OnDestroy {
       playgroundnearby: 'playground',
       playgroundorsportsfieldnearby: 'playground',
       parking: 'car',
-      companyleaseavailable: 'company',
       modernmaintainedbuilding: 'company',
       quietresidentialenvironment: 'quiet',
       awayfromnightlife: 'quiet',
@@ -1045,96 +1041,6 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     if (/ai|decide|matter/.test(key)) return 'ai';
     return 'spark';
   }
-  proximityTargetLabel(value: string): string {
-    const labels: Record<string, string> = {
-      FamilyMemberWorkplace: "Family member's workplace",
-      SpecificAddress: 'Specific address',
-    };
-    return labels[value] ?? value;
-  }
-
-  get proximityQuery(): string {
-    return (this.profile.proximityAddress || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
-  }
-
-  get proximitySuggestions(): Array<{
-    id: number;
-    label: string;
-    value: string;
-    district: string;
-  }> {
-    if (this.proximityQuery.length < 2 || !this.locationEntries.length) return [];
-    const seen = new Set<number>();
-    const suggestions: Array<{ id: number; label: string; value: string; district: string }> = [];
-    for (const entry of this.locationEntries.filter((item) => item.city === 'Tbilisi')) {
-      for (const language of ['ka', 'en'] as const) {
-        for (const street of this.locationService.streetNames(entry, language)) {
-          if (!street.id || seen.has(street.id)) continue;
-          if (
-            street.label.toLocaleLowerCase().includes(this.proximityQuery) ||
-            street.value.toLocaleLowerCase().includes(this.proximityQuery)
-          ) {
-            seen.add(street.id);
-            suggestions.push({
-              id: street.id,
-              label: street.label,
-              value: street.value,
-              district: this.locationService.districtName(entry, language),
-            });
-            if (suggestions.length >= 6) return suggestions;
-          }
-        }
-      }
-    }
-    return suggestions;
-  }
-
-  get showProximityNoResults(): boolean {
-    return (
-      this.proximitySuggestOpen &&
-      this.locationsLoaded &&
-      this.proximityQuery.length >= 2 &&
-      this.proximitySuggestions.length === 0
-    );
-  }
-
-  onProximityAddressInput(): void {
-    // A custom typed address has no verified coordinates until a suggestion is picked.
-    this.profile.proximityLatitude = undefined;
-    this.profile.proximityLongitude = undefined;
-    this.proximitySuggestOpen = true;
-    this.persist();
-  }
-
-  onProximityAddressBlur(): void {
-    window.setTimeout(() => {
-      this.proximitySuggestOpen = false;
-    }, 150);
-  }
-
-  selectProximitySuggestion(suggestion: { id: number; label: string; value: string }): void {
-    this.profile.proximityAddress = suggestion.label;
-    this.proximitySuggestOpen = false;
-    this.persist();
-    this.locationService.getStreet(suggestion.id).subscribe({
-      next: (record) => {
-        const geometry = record.geometry;
-        const path =
-          geometry?.type === 'LineString'
-            ? (geometry.coordinates as number[][])
-            : geometry?.type === 'MultiLineString'
-              ? (geometry.coordinates as number[][][])[0]
-              : undefined;
-        if (path?.length) {
-          const middle = path[Math.floor(path.length / 2)];
-          this.profile.proximityLongitude = middle[0];
-          this.profile.proximityLatitude = middle[1];
-        }
-        this.persist();
-      },
-      error: () => undefined,
-    });
-  }
   /**
    * Option lists written in the template. The same list object is returned on every check:
    * a new list each time made Angular replace the buttons between press and release, so
@@ -1194,7 +1100,6 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     value: string,
   ): void {
     (this.profile as Record<typeof key, string | undefined>)[key] = value;
-    if (key === 'proximityTarget') this.proximitySuggestOpen = false;
     if (key === 'propertyGoal') {
       for (const step of [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 19, 20]) this.clearStep(step);
       if (value === 'Buy') {
@@ -1348,8 +1253,6 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     if (this.profile.locationFlexible) {
       this.profile.districts = [];
       this.profile.selectedMapArea = undefined;
-      this.profile.proximityLatitude = undefined;
-      this.profile.proximityLongitude = undefined;
     }
     this.persist();
   }
@@ -1485,11 +1388,7 @@ export class AiHomeMatchPageComponent implements OnDestroy {
           (this.profile.locationFlexible ||
             !!this.profile.districts.length ||
             !!this.profile.selectedMapArea) &&
-          // "Near my workplace / a school / an address" needs that address (or a map point).
-          (!this.profile.proximityTarget ||
-            this.profile.proximityTarget === 'No' ||
-            !!this.profile.proximityAddress?.trim() ||
-            this.profile.proximityLatitude != null)
+          true
         );
       case 3:
         return (
@@ -1897,7 +1796,16 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     // "Multiple methods" is no longer offered (several ways can be chosen together).
     if (this.profile.transportation?.includes('MultipleMethods'))
       this.profile.transportation = this.profile.transportation.filter((way) => way !== 'MultipleMethods');
-    const chosen = this.profile.topPriorities || [];
+    const merged: Record<string, string> = {
+      PlaygroundOrSportsFieldNearby: 'PlaygroundNearby',
+      CafesOrCoworkingNearby: 'CafesNearby',
+      CafesAndRestaurantsNearby: 'CafesNearby',
+      MeetingPlacesNearby: 'CafesNearby',
+      StudySpacesNearby: 'CafesNearby',
+    };
+    const renamed = (this.profile.topPriorities || []).map((value) => merged[value] || value);
+    this.profile.topPriorities = renamed.filter((value, index) => renamed.indexOf(value) === index);
+    const chosen = this.profile.topPriorities;
     if (!chosen.length) return;
     const offered = new Set(
       (this.profile.propertyGoal === 'Buy' ? this.dailyPriorityChoices : this.generateSuggestedPriorities()).map(
@@ -1907,33 +1815,13 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     const kept = chosen.filter((value) => offered.has(value));
     if (kept.length !== chosen.length) this.profile.topPriorities = kept;
   }
-  /** Tbilisi districts without a metro station nearby. */
-  private static readonly NO_METRO_DISTRICTS = new Set(['Vake', 'Vera', 'Bagebi', 'Vashlijvari', 'Krtsanisi', 'DidiDighomi', 'Mtatsminda']);
-
-  private get chosenDistrictsHaveNoMetro(): boolean {
-    if (this.profile.locationFlexible || this.profile.selectedMapArea) return false;
-    const districts = this.profile.districts.filter((d) => d !== 'SelectOnMap');
-    return districts.length > 0 && districts.every((d) => AiHomeMatchPageComponent.NO_METRO_DISTRICTS.has(d));
-  }
-
   private generateSuggestedPriorities(): HomeMatchOption[] {
+    // Removed from the choices: metro (now scored for metro users without a rank), clinics,
+    // the city centre, a client-selected point and company lease. The café and playground
+    // variants are one option each.
     const suggestions = new Map<string, HomeMatchOption>();
-    // These all say "near cafés" in slightly different words; offering two of them looked
-    // like the same option twice, so only the first one that applies is kept.
-    const cafeOptions = new Set([
-      'CafesNearby',
-      'CafesOrCoworkingNearby',
-      'CafesAndRestaurantsNearby',
-      'MeetingPlacesNearby',
-      'StudySpacesNearby',
-    ]);
     const add = (label: string, value: string, strongest = false): void => {
       if (suggestions.has(value)) return;
-      // Metro is not offered when every chosen district has no metro station (e.g. only Vake);
-      // with Saburtalo or another metro district among them it stays.
-      if ((value === 'MetroNearby' || value === 'PublicTransportNearby') && this.chosenDistrictsHaveNoMetro) return;
-      if (cafeOptions.has(value) && [...suggestions.keys()].some((key) => cafeOptions.has(key)))
-        return;
       const option = { label, value };
       if (!strongest) {
         suggestions.set(value, option);
@@ -1944,18 +1832,7 @@ export class AiHomeMatchPageComponent implements OnDestroy {
       suggestions.set(value, option);
       existing.forEach(([key, item]) => suggestions.set(key, item));
     };
-
-    const hasLocation =
-      this.profile.districts.length > 0 ||
-      (!!this.profile.proximityTarget && this.profile.proximityTarget !== 'No') ||
-      !!this.profile.proximityAddress?.trim();
-    // Only a specific place (an address or map point) is something to rank. The chosen area
-    // itself is a filter: homes outside it are never shown as matches.
-    const pointGiven = !!this.profile.proximityAddress?.trim() || this.profile.proximityLatitude != null;
-    if (hasLocation && pointGiven) add('Proximity to selected location', 'SelectedLocationNearby');
-    // "Proximity to office" only makes sense once the office address was given on the location step.
-    const officeAddressGiven =
-      this.profile.proximityTarget === 'Workplace' && !!this.profile.proximityAddress?.trim();
+    const lifestyle = new Set(this.profile.lifestyles);
 
     // School, kindergarten and playground only when there really are children.
     const familyHousehold = this.profile.children > 0;
@@ -1965,101 +1842,71 @@ export class AiHomeMatchPageComponent implements OnDestroy {
         : [],
     );
     if (familyHousehold) {
-      if (!ages.size) {
-        add('Proximity to school', 'SchoolNearby');
-        add('Proximity to kindergarten', 'KindergartenNearby');
-        add('Proximity to park', 'ParkNearby');
-        add('Proximity to playground', 'PlaygroundNearby');
-        add('Proximity to clinic', 'ClinicNearby');
-      }
-      if (ages.has('Age0To3')) {
-        add('Proximity to park', 'ParkNearby');
-        add('Proximity to kindergarten', 'KindergartenNearby');
-      }
-      if (ages.has('Age4To6')) {
-        add('Proximity to kindergarten', 'KindergartenNearby');
-        add('Proximity to playground', 'PlaygroundNearby');
-        add('Proximity to park', 'ParkNearby');
-        add('Proximity to school', 'SchoolNearby');
-      }
-      if (ages.has('Age7To12')) {
-        add('Proximity to school', 'SchoolNearby');
-        add('Proximity to park', 'ParkNearby');
-        add('Proximity to playground or sports field', 'PlaygroundOrSportsFieldNearby');
-      }
+      if (!ages.size || ages.has('Age4To6') || ages.has('Age7To12') || ages.has('Age13To17')) add('Proximity to school', 'SchoolNearby');
+      if (!ages.size || ages.has('Age0To3') || ages.has('Age4To6')) add('Proximity to kindergarten', 'KindergartenNearby');
+      if (!ages.size || ages.has('Age4To6') || ages.has('Age7To12')) add("Children's or sports playground", 'PlaygroundNearby');
+      add('Proximity to park', 'ParkNearby');
       if (ages.has('Age13To17')) {
-        add('Proximity to school', 'SchoolNearby');
-        add('Proximity to metro', 'MetroNearby');
-        add('Proximity to public transport', 'PublicTransportNearby');
+        add('Public transport (bus stop)', 'PublicTransportNearby');
         add('GYM', 'GymNearby');
       }
     }
 
-    if (['Friends', 'Roommates'].includes(this.profile.householdType)) {
-      add('Proximity to metro', 'MetroNearby');
-      if (pointGiven) add('Proximity to selected location', 'SelectedLocationNearby');
-    }
     if (this.profile.householdType === 'CorporateHousing') {
-      if (officeAddressGiven) add('Proximity to office', 'OfficeNearby');
-      add('Proximity to metro', 'MetroNearby');
       add('Parking', 'Parking');
       add('Isolated bedrooms', 'IsolatedBedrooms');
       add('Two or more bathrooms', 'MultipleBathrooms');
-      add('Company lease available', 'CompanyLeaseAvailable');
     }
 
     if (this.profile.transportation.includes('Car')) add('Parking', 'Parking');
-    if (this.profile.transportation.includes('Metro')) add('Proximity to metro', 'MetroNearby');
     if (this.profile.transportation.includes('Walking')) {
       add('Everyday services (supermarket, pharmacy)', 'EverydayServicesNearby');
-      add('Proximity to cafés', 'CafesNearby');
+      add('Cafés, restaurants and meeting places', 'CafesNearby');
       add('Proximity to park', 'ParkNearby');
     }
 
-    const lifestyle = new Set(this.profile.lifestyles);
     if (lifestyle.has('Athlete')) {
       add('GYM', 'GymNearby');
       add('Proximity to park', 'ParkNearby');
     }
     if (lifestyle.has('RemoteWorker')) {
       add('Workspace', 'Workspace');
-      add('Proximity to cafés or coworking spaces', 'CafesOrCoworkingNearby');
+      add('Cafés, restaurants and meeting places', 'CafesNearby');
       add('Everyday services (supermarket, pharmacy)', 'EverydayServicesNearby');
     }
     if (lifestyle.has('BusinessProfessional')) {
-      if (officeAddressGiven) add('Proximity to office', 'OfficeNearby', true);
+      // The office the client marked becomes a normal priority ("Near my office").
+      if (this.officeMarked) add('Near my office', 'OfficeNearby', true);
+      if (this.profile.businessMode === 'HomeBusiness') add('Workspace', 'Workspace');
       if (this.profile.transportation.includes('Car')) add('Parking', 'Parking');
-      add('Proximity to cafés and restaurants for meetings', 'MeetingPlacesNearby');
+      add('Cafés, restaurants and meeting places', 'CafesNearby');
       add('Security or concierge', 'SecurityOrConcierge');
       add('Modern and well-maintained building', 'ModernMaintainedBuilding');
     }
     if (lifestyle.has('Student')) {
-      // Near the student's own university, or near a metro station (metro flexibility).
-      // "Does not matter": no student priority is marked as the strongest.
+      // University priorities exist only for students: the chosen campus, or the nearest one.
       if (this.profile.studentUniversityMode === 'NearUniversity' && this.chosenUniversity) {
-        add('Proximity to your university', 'UniversityNearby', true);
-      } else if (this.profile.studentUniversityMode !== 'NoPreference') {
-        add('Proximity to metro', 'MetroNearby', true);
+        add('Near my selected university', 'UniversityNearby', true);
+      } else if (this.profile.studentUniversityMode !== 'NoPreference' && this.profile.studentUniversityMode !== 'NearMetro') {
+        add('Proximity to university', 'UniversityNearby');
       }
-      add('Proximity to metro', 'MetroNearby');
-      add('Proximity to public transport', 'PublicTransportNearby');
-      add('Proximity to cafés or study spaces', 'StudySpacesNearby');
+      add('Public transport (bus stop)', 'PublicTransportNearby');
+      add('Cafés, restaurants and meeting places', 'CafesNearby');
     }
     if (lifestyle.has('QuietLifestyle')) {
       add('Quiet street', 'QuietStreet', true);
       add('Proximity to parks or green spaces', 'ParkNearby');
-      add('Away from busy city center and nightlife', 'AwayFromNightlife');
+      add('Away from nightlife', 'AwayFromNightlife');
     }
     if (lifestyle.has('SocialLifestyle')) {
-      add('Proximity to cafés and restaurants', 'CafesAndRestaurantsNearby');
-      add('Proximity to city center', 'CityCenterNearby');
-      add('Proximity to bars and entertainment districts', 'EntertainmentNearby');
+      add('Cafés, restaurants and meeting places', 'CafesNearby');
+      add('Bars and places to go out', 'EntertainmentNearby');
       add('Balcony or terrace', 'BalconyOrTerrace');
     }
 
     // Always offer enough meaningful choices to complete a five-item ranking.
     add('Everyday services (supermarket, pharmacy)', 'EverydayServicesNearby');
-    add('Proximity to metro', 'MetroNearby');
+    add('Public transport (bus stop)', 'PublicTransportNearby');
     add('GYM', 'GymNearby');
     add('Proximity to park', 'ParkNearby');
     add('Quiet street', 'QuietStreet');

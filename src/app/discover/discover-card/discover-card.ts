@@ -74,6 +74,8 @@ export class DiscoverCard implements OnInit {
   @Input() matched = false;
   /** Velven Match reasons, shown as "Why it fits". */
   @Input() reasons: LifestyleInsight[] = [];
+  /** Over the budget (inside the allowed excess): one line saying by how much. */
+  @Input() budgetNote = '';
   /** Shown on the Saved homes page: "Velven Match" badge, or "About the home" for homes no search found. */
   @Input() savedView = false;
   /** Small card (property page suggestions): photo, price, title, specs and a link only. */

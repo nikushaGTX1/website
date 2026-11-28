@@ -618,3 +618,6 @@ h3 {
 /* "Don't like" pressed: solid dark grey, clearly different from a card nobody reacted to. */
 .card-foot .react-btn.dislike.on { background: #3f3a4a; color: #fff; }
 .card-foot .react-btn.dislike.on:hover { background: #2f2b38; color: #fff; }
+
+/* Over the budget: how it compares, in one line. */
+.budget-note { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff6e0; color: #7a5200; font-size: 12.5px; font-weight: 600; line-height: 1.4; }

@@ -126,7 +126,6 @@ type UploadForm = {
   isModernBuilding: boolean;
   hasIsolatedBedrooms: boolean;
   isAwayFromNightlife: boolean;
-  hasCompanyLease: boolean;
   apartmentStyle: string;
   imageUrl: string;
   imageUrls: string[];
@@ -157,8 +156,7 @@ type BooleanFeature =
   | 'hasSecurity'
   | 'isModernBuilding'
   | 'hasIsolatedBedrooms'
-  | 'isAwayFromNightlife'
-  | 'hasCompanyLease';
+  | 'isAwayFromNightlife';
 
 type ListingPlan = 'basic' | 'exclusive';
 
@@ -329,11 +327,6 @@ export class UploadApartment implements OnInit, OnDestroy, DoCheck {
     { label: 'Security or concierge', field: 'hasSecurity', icon: 'fa-solid fa-shield-halved' },
     { label: 'Modern building', field: 'isModernBuilding', icon: 'fa-solid fa-city' },
     { label: 'Isolated bedrooms', field: 'hasIsolatedBedrooms', icon: 'fa-solid fa-door-closed' },
-    {
-      label: 'Company lease available',
-      field: 'hasCompanyLease',
-      icon: 'fa-solid fa-file-contract',
-    },
   ];
   readonly parkingTypeOptions = [
     { label: 'Garage', value: 'Garage', points: 5, icon: 'fa-warehouse' },
@@ -468,7 +461,6 @@ export class UploadApartment implements OnInit, OnDestroy, DoCheck {
     isModernBuilding: false,
     hasIsolatedBedrooms: false,
     isAwayFromNightlife: false,
-    hasCompanyLease: false,
     // No preselected style: the agent must pick Modern, Vintage or Other on purpose.
     apartmentStyle: '',
     imageUrl: '',
@@ -946,7 +938,6 @@ export class UploadApartment implements OnInit, OnDestroy, DoCheck {
       'isModernBuilding',
       'hasIsolatedBedrooms',
       'isAwayFromNightlife',
-      'hasCompanyLease',
     ];
     for (const option of this.featureOptions) {
       if (tagged.includes(option.field)) f[option.field] = meta.includes(option.label + ': Yes');
@@ -963,7 +954,6 @@ export class UploadApartment implements OnInit, OnDestroy, DoCheck {
       ['Modern building', 'isModernBuilding'],
       ['Isolated bedrooms', 'hasIsolatedBedrooms'],
       ['Away from nightlife', 'isAwayFromNightlife'],
-      ['Company lease available', 'hasCompanyLease'],
     ];
     for (const [label, field] of savedYes) if (meta.includes(label + ': Yes')) f[field] = true;
     f.isVerified = meta.includes('Verified listing: Yes');
@@ -2698,7 +2688,6 @@ export class UploadApartment implements OnInit, OnDestroy, DoCheck {
       this.form.isModernBuilding ? 'Modern building: Yes' : '',
       this.form.hasIsolatedBedrooms ? 'Isolated bedrooms: Yes' : '',
       this.form.isAwayFromNightlife ? 'Away from nightlife: Yes' : '',
-      this.form.hasCompanyLease ? 'Company lease available: Yes' : '',
       this.form.isVerified && this.canMarkVerified ? 'Verified listing: Yes' : '',
       this.form.cadastralCode ? `Cadastral: ${this.form.cadastralCode}` : '',
       this.form.agentName ? `Contact: ${this.form.agentName}` : '',

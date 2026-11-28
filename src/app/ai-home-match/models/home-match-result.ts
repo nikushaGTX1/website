@@ -71,6 +71,10 @@ export interface HomeMatchApartment {
   parkDistanceMinutes?: number;
   universityDistanceMinutes?: number;
   evChargerDistanceMinutes?: number;
+  /** Nearest bus stop (Velven Match "Public transport"), saved at upload. */
+  busStopDistanceMinutes?: number | null;
+  /** Mean walk to the nearest bar, night club and cinema, saved at upload. */
+  entertainmentDistanceMinutes?: number | null;
   pharmacyDistanceMinutes?: number;
   petStoreDistanceMinutes?: number;
   veterinaryDistanceMinutes?: number;
@@ -92,6 +96,10 @@ export interface HomeMatchResult {
   rankingScore?: number;
   priorityBreakdown?: PriorityScoreBreakdownItem[];
   priorityCoverageBonus?: number;
+  /** Ranked priorities this home scores on (card: "Matches 3 of your 5 priorities"). */
+  satisfiedPriorityCount?: number;
+  /** Dollars above the client's maximum (0 inside the budget). */
+  budgetExcessUsd?: number;
   matchLabel?: string;
   recommendationCategory?: string;
   reasons?: MatchReason[];

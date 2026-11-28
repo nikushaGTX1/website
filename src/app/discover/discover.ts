@@ -16,7 +16,7 @@ import { HomeMatchResult } from '../ai-home-match/models/home-match-result';
 import { HomeMatchService } from '../ai-home-match/services/home-match.service';
 import { answerLabel, answerList, bedroomsLabel } from '../ai-home-match/services/answer-labels';
 import { compareMatchOrder, evaluateMandatoryRequirements, selectedPets } from '../ai-home-match/services/mandatory-requirements';
-import { hasPrivateParking } from '../ai-home-match/services/priority-scoring';
+import { hasPrivateParking, rankedPriorities } from '../ai-home-match/services/priority-scoring';
 import type { HomeMatchApartment } from '../ai-home-match/models/home-match-result';
 import { ApartmentService } from '../services/apartment.service';
 import { AuthService } from '../services/auth.service';
@@ -46,6 +46,8 @@ interface DiscoverItem {
   matchedAt?: string;
   /** Velven Match's reasons this home fits ("Why it fits" on the card). */
   reasons: LifestyleInsight[];
+  /** Over the budget: "Matches 3 of your 5 priorities, but exceeds your budget by $120." */
+  budgetNote?: string;
 }
 
 /** What the page shows for each saved search. */
@@ -292,6 +294,9 @@ export class Discover implements OnInit, OnDestroy {
           matchedAt: record?.matchedAt,
           // Same "Why it fits" as the property page: pets, then ranked priorities, then lifestyle.
           reasons: explainHomeMatch(result.apartment, profile).slice(0, 3),
+          budgetNote: (result.budgetExcessUsd ?? 0) > 0
+            ? `Matches ${result.satisfiedPriorityCount ?? 0} of your ${rankedPriorities(profile).length} priorities, but exceeds your budget by ${(result.budgetExcessUsd ?? 0).toLocaleString('en-US')}.`
+            : '',
         };
       })
       .filter((item): item is DiscoverItem => !!item);

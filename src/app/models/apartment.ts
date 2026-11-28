@@ -79,6 +79,8 @@ export interface Apartment {
   nearbyPlaceNames?: string;
   /** Saved walking minutes to fixed destinations (API): {"university:iliauni":31,"city_center":22}. */
   destinationWalkingMinutes?: string | null;
+  busStopDistanceMinutes?: number | null;
+  entertainmentDistanceMinutes?: number | null;
   imageUrl?: string;
   imageUrls?: string[];
   images?: ApartmentImage[];
@@ -181,6 +183,8 @@ export interface CreateApartment {
   nearbyPlaceNames?: string;
   /** Saved walking minutes to fixed destinations (API): {"university:iliauni":31,"city_center":22}. */
   destinationWalkingMinutes?: string | null;
+  busStopDistanceMinutes?: number | null;
+  entertainmentDistanceMinutes?: number | null;
   imageUrl?: string;
   imageUrls?: string[];
   imageFile?: File;

@@ -17,6 +17,7 @@ import { HomeMatchProfile } from '../models/home-match-profile';
 import {
   applyPriorityScoring,
   chosenUniversityMinutes,
+  rankedPriorities,
   everydayServicesMinutes,
 } from '../services/priority-scoring';
 import { answerLabel, answerList, bedroomsLabel } from '../services/answer-labels';
@@ -415,6 +416,15 @@ export class HomeMatchResultsComponent implements OnChanges {
     return this.rankHeadline(index);
   }
 
+  /** Over-budget homes: "Matches 3 of your 5 priorities, but exceeds your budget by $120." */
+  budgetNote(result: HomeMatchResult): string {
+    const excess = result.budgetExcessUsd ?? 0;
+    if (excess <= 0) return '';
+    const total = rankedPriorities(this.profile).length;
+    const matched = result.satisfiedPriorityCount ?? 0;
+    return `Matches ${matched} of your ${total} priorities, but exceeds your budget by $${excess.toLocaleString('en-US')}.`;
+  }
+
   rankHeadline(index: number): string {
     if (index === 0) return 'Based on your profile, this is the best match for you';
     return `Based on your profile, this is your ${this.ordinal(index + 1)} best match`;
@@ -483,6 +493,7 @@ export class HomeMatchResultsComponent implements OnChanges {
       ['Pharmacy', apartment.pharmacyDistanceMinutes, 'fa-prescription-bottle-medical'],
       ['Gym', apartment.gymDistanceMinutes, 'fa-dumbbell'],
       ['Metro', apartment.metroDistanceMinutes, 'fa-train-subway'],
+      ['Bus stop', apartment.busStopDistanceMinutes ?? undefined, 'fa-bus'],
       ['Park', apartment.parkDistanceMinutes, 'fa-tree'],
       ['Café', apartment.cafeDistanceMinutes, 'fa-mug-hot'],
       ['School', apartment.schoolDistanceMinutes, 'fa-school'],

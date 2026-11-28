@@ -147,6 +147,7 @@
               [highlighted]="highlightedApartmentId === item.apartment.id"
               [searchName]="searchName(item)"
               [reasons]="item.reasons"
+              [budgetNote]="item.budgetNote || ''"
               [matched]="true"
               [searchId]="item.searchId"
               (opened)="onOpened($event)"
@@ -180,6 +181,7 @@
               [highlighted]="highlightedApartmentId === item.apartment.id"
               [searchName]="searchName(item)"
               [reasons]="item.reasons"
+              [budgetNote]="item.budgetNote || ''"
               [matched]="true"
               [searchId]="item.searchId"
               (opened)="onOpened($event)"
@@ -243,6 +245,7 @@
                 [needsCheck]="match.needsCheck"
                 [availableFrom]="match.availableFrom || ''"
                 [reasons]="match.reasons"
+                [budgetNote]="match.budgetNote || ''"
                 [searchId]="match.searchId"
                 (opened)="onOpened($event)"
               ></app-discover-card>

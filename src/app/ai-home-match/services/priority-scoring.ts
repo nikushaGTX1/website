@@ -5,43 +5,61 @@ import { listedUniversityMinutes } from '../../utils/universities';
 import { budgetRangeUsd } from './mandatory-requirements';
 import { parkingTypeLabel } from '../../utils/parking-cost';
 
+/**
+ * Velven Match scoring. One distance scale for everything (walkingDistanceScore), the client's
+ * ranked priorities times their rank weight, general points for answers that are not ranked
+ * (never for a feature a ranked priority already scores), and a bonus when several priorities
+ * are met within a 5-minute walk. Price, neighbourhood and bedrooms are not points: they are
+ * filters and sort keys (mandatory-requirements.ts, compareMatchOrder). All walking times are
+ * the ones saved at upload (server, Google Routes); Velven Match never calls Google.
+ */
 const PRIORITY_MULTIPLIERS = [5, 4, 3, 2, 1] as const;
-/** "Proximity to your university" (student chose a university) has its own weights by rank. */
-const UNIVERSITY_MULTIPLIERS = [10, 8, 5, 3, 2] as const;
 
-/** Walking minutes to the chosen university: 0-5 min 5 points, 6-10 min 4, 11-15 min 3, farther 0. */
-export function universityDistancePoints(minutes?: number): number {
-  if (minutes === undefined || minutes < 0) return 0;
-  return minutes <= 5 ? 5 : minutes <= 10 ? 4 : minutes <= 15 ? 3 : 0;
-}
-
-/** True when this ranked priority is the student's own university (special weights). */
-function isChosenUniversity(priority: string, profile: HomeMatchProfile): boolean {
-  return priority === 'UniversityNearby' && profile.studentUniversityMode === 'NearUniversity';
-}
 const PRIORITY_LABELS: Record<string, string> = {
-  MetroNearby: 'Proximity to metro',
+  OfficeNearby: 'Near my office',
   SchoolNearby: 'Proximity to school',
   KindergartenNearby: 'Proximity to kindergarten',
   GymNearby: 'Proximity to gym',
   ParkNearby: 'Proximity to park',
-  UniversityNearby: 'Proximity to university',
+  UniversityNearby: 'Near my selected university',
   SupermarketNearby: 'Everyday services (supermarket, pharmacy)',
   PharmacyNearby: 'Everyday services (supermarket, pharmacy)',
   EverydayServicesNearby: 'Everyday services (supermarket, pharmacy)',
+  PlaygroundNearby: "Children's or sports playground",
+  PublicTransportNearby: 'Public transport (bus stop)',
+  CafesNearby: 'Cafés, restaurants and meeting places',
+  EntertainmentNearby: 'Bars and places to go out',
   Parking: 'Parking',
   QuietStreet: 'Quiet street',
 };
-const DISTANCE_FIELDS: Record<string, keyof HomeMatchApartment> = {
-  MetroNearby: 'metroDistanceMinutes',
-  SchoolNearby: 'schoolDistanceMinutes',
-  KindergartenNearby: 'kindergartenDistanceMinutes',
-  GymNearby: 'gymDistanceMinutes',
-  ParkNearby: 'parkDistanceMinutes',
-  UniversityNearby: 'universityDistanceMinutes',
-  SupermarketNearby: 'groceryDistanceMinutes',
-  PharmacyNearby: 'pharmacyDistanceMinutes',
+
+/**
+ * Priorities measured as a walk. They are "matched" for the bonus only within 5 minutes;
+ * every other priority (balcony, parking, quiet street...) is matched when it is true.
+ */
+const DISTANCE_PRIORITIES = new Set([
+  'OfficeNearby', 'SchoolNearby', 'KindergartenNearby', 'GymNearby', 'ParkNearby', 'UniversityNearby',
+  'SupermarketNearby', 'PharmacyNearby', 'EverydayServicesNearby', 'PlaygroundNearby',
+  'PublicTransportNearby', 'CafesNearby', 'EntertainmentNearby',
+]);
+
+/** Older saved searches: merged codes map to the one that replaced them; removed codes are dropped. */
+const MERGED_PRIORITIES: Record<string, string> = {
+  PlaygroundOrSportsFieldNearby: 'PlaygroundNearby',
+  CafesOrCoworkingNearby: 'CafesNearby',
+  CafesAndRestaurantsNearby: 'CafesNearby',
+  MeetingPlacesNearby: 'CafesNearby',
+  StudySpacesNearby: 'CafesNearby',
 };
+const REMOVED_PRIORITIES = new Set(['MetroNearby', 'ClinicNearby', 'CityCenterNearby', 'SelectedLocationNearby', 'CompanyLeaseAvailable']);
+
+/** The client's ranked priorities (top 5) in today's codes, without duplicates. */
+export function rankedPriorities(profile: HomeMatchProfile): string[] {
+  const codes = (profile.topPriorities || [])
+    .map((code) => MERGED_PRIORITIES[code] || code)
+    .filter((code) => !REMOVED_PRIORITIES.has(code));
+  return codes.filter((code, index) => codes.indexOf(code) === index).slice(0, 5);
+}
 
 /**
  * Somewhere to work from home: a home office the owner ticked, or a spare room
@@ -55,9 +73,12 @@ export function hasWorkspace(apartment: HomeMatchApartment, profile?: Pick<HomeM
   return !!profile?.bedrooms && bedrooms > profile.bedrooms;
 }
 
+/**
+ * The one distance scale used everywhere (priorities and general points alike):
+ * 0-5 min 5 · 6-8 min 4 · 9-12 min 3 · 13-15 min 2 · 16-18 min 1 · farther or unknown 0.
+ */
 export function walkingDistanceScore(minutes?: number): number {
   if (minutes === undefined || minutes < 0) return 0;
-  // 18-minute walk is the edge of 'nearby': 1 point there, 0 beyond, more the closer it is.
   if (minutes <= 5) return 5;
   if (minutes <= 8) return 4;
   if (minutes <= 12) return 3;
@@ -108,25 +129,20 @@ function hasTag(apartment: HomeMatchApartment, tag: string): boolean {
   return new RegExp(`${escaped}:\\s*yes`, 'i').test(apartment.description || '');
 }
 
-function minutesOf(apartment: HomeMatchApartment, ...fields: Array<keyof HomeMatchApartment>): number | undefined {
-  const values = fields
-    // Only universities from the approved list count; training centres are ignored.
-    .map((field) => (field === 'universityDistanceMinutes' ? listedUniversityMinutes(apartment) : apartment[field]))
-    .filter((value): value is number => typeof value === 'number' && value >= 0);
-  return values.length ? Math.min(...values) : undefined;
+/** Arithmetic mean of the walks that were measured (the same rule for every group of places). */
+function meanMinutes(...values: Array<number | null | undefined>): number | undefined {
+  const known = values.filter((value): value is number => typeof value === 'number' && value >= 0);
+  return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : undefined;
 }
 
 /** Arithmetic mean of the supermarket and pharmacy walks; uses whichever exists if only one is measured. */
 export function everydayServicesMinutes(apartment: HomeMatchApartment): number | undefined {
-  const values = [apartment.groceryDistanceMinutes, apartment.pharmacyDistanceMinutes]
-    .filter((value): value is number => typeof value === 'number' && value >= 0);
-  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
+  return meanMinutes(apartment.groceryDistanceMinutes, apartment.pharmacyDistanceMinutes);
 }
 
 /**
- * Saved walking minutes to a fixed destination ("university:iliauni", "city_center"), measured
- * by the server with Google Routes when the listing was uploaded. Velven Match never calls
- * Google and never estimates from a straight line: undefined means "not available".
+ * Saved walking minutes to a fixed destination ("university:iliauni"), measured by the server
+ * with Google Routes when the listing was uploaded. Undefined means "not available".
  */
 export function savedDestinationMinutes(apartment: HomeMatchApartment, key: string): number | undefined {
   try {
@@ -138,64 +154,83 @@ export function savedDestinationMinutes(apartment: HomeMatchApartment, key: stri
   }
 }
 
+/** Walking minutes to the student's chosen university; undefined when none was chosen or measured. */
+export function chosenUniversityMinutes(apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
+  if (profile.studentUniversityMode !== 'NearUniversity' || !profile.studentUniversityId) return undefined;
+  return savedDestinationMinutes(apartment, 'university:' + profile.studentUniversityId);
+}
+
+/**
+ * Minutes to the client's office, from the listing's saved map point and the office point
+ * the client marked: straight-line km x 12 (about 5 km/h). No Google request (an office is
+ * the client's own point, so no route to it can be saved at upload).
+ */
+export function officeWalkingMinutes(apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
+  const lat = Number(apartment.propertyLatitude ?? apartment.latitude);
+  const lng = Number(apartment.propertyLongitude ?? apartment.longitude);
+  const toLat = Number(profile.officeLatitude);
+  const toLng = Number(profile.officeLongitude);
+  if (profile.officeLatitude == null || profile.officeLongitude == null) return undefined;
+  if (![lat, lng, toLat, toLng].every(Number.isFinite) || (!lat && !lng)) return undefined;
+  const rad = (deg: number): number => (deg * Math.PI) / 180;
+  const h = Math.sin(rad(toLat - lat) / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(toLat)) * Math.sin(rad(toLng - lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h)) * 12;
+}
+
+/**
+ * Walking minutes behind a distance priority (saved at upload; office from the two map
+ * points). An owner's "nearby" tick counts as an 18-minute walk when nothing was measured.
+ */
+export function priorityMinutes(priority: string, apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
+  const tick = (...tags: string[]) => (tags.some((tag) => hasTag(apartment, tag)) ? 18 : undefined);
+  switch (priority) {
+    case 'OfficeNearby':
+      return officeWalkingMinutes(apartment, profile);
+    case 'SchoolNearby':
+      return apartment.schoolDistanceMinutes ?? undefined;
+    case 'KindergartenNearby':
+      return apartment.kindergartenDistanceMinutes ?? undefined;
+    case 'GymNearby':
+      return apartment.gymDistanceMinutes ?? undefined;
+    case 'ParkNearby':
+      return apartment.parkDistanceMinutes ?? undefined;
+    case 'PlaygroundNearby':
+      // Children's or sports playground: measured with the nearest park.
+      return apartment.parkDistanceMinutes ?? tick('Playground nearby');
+    case 'UniversityNearby':
+      // The chosen campus when the student picked one, else the nearest listed university.
+      return profile.studentUniversityMode === 'NearUniversity'
+        ? chosenUniversityMinutes(apartment, profile)
+        : listedUniversityMinutes(apartment);
+    case 'SupermarketNearby':
+    case 'PharmacyNearby':
+    case 'EverydayServicesNearby':
+      return everydayServicesMinutes(apartment) ?? tick('Everyday services nearby');
+    case 'PublicTransportNearby':
+      return apartment.busStopDistanceMinutes ?? undefined;
+    case 'CafesNearby':
+      // Cafés, café-restaurants and meeting places: the mean of the café walks measured.
+      return meanMinutes(apartment.cafeDistanceMinutes) ?? tick('Cafe nearby', 'Cafés / coworking nearby');
+    case 'EntertainmentNearby':
+      // Bars, night clubs, cinemas: the mean walk saved at upload.
+      return apartment.entertainmentDistanceMinutes ?? undefined;
+    default:
+      return undefined;
+  }
+}
+
 function yes(value: boolean | undefined | null): number {
   return value ? 5 : 0;
 }
 
-/** Measured walking time wins; an owner's 'nearby' tick only counts (as 18 min) when nothing was measured. */
-function nearby(apartment: HomeMatchApartment, tags: string[], ...fields: Array<keyof HomeMatchApartment>): number {
-  const minutes = minutesOf(apartment, ...fields);
-  if (minutes !== undefined) return walkingDistanceScore(minutes);
-  return tags.some((tag) => hasTag(apartment, tag)) ? walkingDistanceScore(18) : 0;
-}
-
-/** Walking minutes to the student's chosen university; undefined when none was chosen. */
-export function chosenUniversityMinutes(apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
-  if (profile.studentUniversityMode !== 'NearUniversity' || !profile.studentUniversityId) return undefined;
-  // The saved Google walking route to that campus; undefined when it was not measured.
-  return savedDestinationMinutes(apartment, 'university:' + profile.studentUniversityId);
-}
-
+/** 0-5 points for one priority (before its rank weight). */
 export function scorePriority(priority: string, apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
-  const walk = (...fields: Array<keyof HomeMatchApartment>): number =>
-    walkingDistanceScore(minutesOf(apartment, ...fields));
-  // "Near my university": measured to that university, not to whichever one is closest.
-  if (priority === 'UniversityNearby' && profile.studentUniversityMode === 'NearUniversity') {
-    return universityDistancePoints(chosenUniversityMinutes(apartment, profile));
-  }
+  if (DISTANCE_PRIORITIES.has(priority)) return walkingDistanceScore(priorityMinutes(priority, apartment, profile));
   switch (priority) {
     case 'Parking':
       return parkingScore(apartment);
     case 'QuietStreet':
       return yes(apartment.isQuietStreet || hasTag(apartment, 'Quiet street'));
-    case 'PublicTransportNearby':
-      return walk('metroDistanceMinutes');
-    case 'PlaygroundNearby':
-      return Math.max(yes(hasTag(apartment, 'Playground nearby')), walk('parkDistanceMinutes'));
-    case 'PlaygroundOrSportsFieldNearby':
-      return Math.max(yes(hasTag(apartment, 'Playground nearby')), walk('parkDistanceMinutes', 'gymDistanceMinutes'));
-    case 'ClinicNearby':
-      return walk('pharmacyDistanceMinutes');
-    case 'EverydayServicesNearby':
-    case 'SupermarketNearby':
-    case 'PharmacyNearby': {
-      // Everyday services = supermarket + pharmacy, scored on the average walk
-      // (e.g. shop 10 min, pharmacy 15 min -> 12.5 min). Saved older profiles map here too.
-      const minutes = everydayServicesMinutes(apartment);
-      if (minutes !== undefined) return walkingDistanceScore(minutes);
-      return hasTag(apartment, 'Everyday services nearby') ? walkingDistanceScore(18) : 0;
-    }
-    case 'CafesNearby':
-    case 'CafesAndRestaurantsNearby':
-    case 'MeetingPlacesNearby':
-      return nearby(apartment, ['Cafe nearby', 'Cafés / coworking nearby'], 'cafeDistanceMinutes');
-    case 'CafesOrCoworkingNearby':
-    case 'StudySpacesNearby':
-      // Coworking has no measured distance; the owner's tick counts as a strong match.
-      return Math.max(
-        yes(hasTag(apartment, 'Coworking nearby')),
-        nearby(apartment, ['Cafe nearby', 'Cafés / coworking nearby'], 'cafeDistanceMinutes'),
-      );
     case 'Workspace':
       return yes(hasWorkspace(apartment, profile));
     case 'BalconyOrTerrace':
@@ -210,162 +245,141 @@ export function scorePriority(priority: string, apartment: HomeMatchApartment, p
       return yes(hasTag(apartment, 'Isolated bedrooms'));
     case 'AwayFromNightlife':
       return yes(hasTag(apartment, 'Away from nightlife') || apartment.isQuietStreet);
-    case 'CompanyLeaseAvailable':
-      return yes(hasTag(apartment, 'Company lease available'));
-    case 'CityCenterNearby':
-    case 'EntertainmentNearby':
-      return walkingDistanceScore(savedDestinationMinutes(apartment, 'city_center'));
-    case 'SelectedLocationNearby':
-    case 'OfficeNearby':
-      // A place the client pinned has no saved walking route (only listing-upload routes are
-      // measured): not available, so no points and no straight-line guess.
+    default:
       return 0;
   }
-  const field = DISTANCE_FIELDS[priority];
-  const value = field ? apartment[field] : undefined;
-  return walkingDistanceScore(typeof value === 'number' ? value : undefined);
 }
 
-/** Same bands as the API: the closer to the office, the higher. */
-export function officeDistancePoints(km: number): number {
-  return km <= 1.5 ? 10 : km <= 3 ? 8 : km <= 5 ? 5 : km <= 8 ? 2 : 0;
+/**
+ * Matched for the priority bonus: a walk of 5 minutes or less, or (for priorities that are
+ * not a distance) the feature is there. A 12-minute park is points, but not a "match".
+ */
+function priorityMatched(priority: string, apartment: HomeMatchApartment, profile: HomeMatchProfile): boolean {
+  if (DISTANCE_PRIORITIES.has(priority)) {
+    const minutes = priorityMinutes(priority, apartment, profile);
+    return minutes !== undefined && minutes <= 5;
+  }
+  if (priority === 'Parking') return hasPrivateParking(apartment);
+  return scorePriority(priority, apartment, profile) > 0;
 }
 
-function businessScore(apartment: HomeMatchApartment, profile: HomeMatchProfile, lifestyles: Set<string>): number {
-  if (profile.businessMode === 'HomeBusiness') {
-    // Same rule as "I work from home"; not counted twice when both are chosen.
-    return !lifestyles.has('RemoteWorker') && hasWorkspace(apartment, profile) ? 6 : 0;
-  }
-  // Near my office: no saved walking route to a client's own office, so no points (not a guess).
-  if (profile.businessMode === 'NearOffice') return 0;
-  return (apartment.metroDistanceMinutes ?? 99) <= 10 || parkingScore(apartment) >= 3 ? 5 : 0;
+/** +3 / +6 / +10 / +15 when 2 / 3 / 4 / 5 ranked priorities are matched. */
+export function priorityMatchBonus(matched: number): number {
+  return matched >= 5 ? 15 : matched === 4 ? 10 : matched === 3 ? 6 : matched === 2 ? 3 : 0;
 }
 
-/** Lifestyle answers that are not priorities still nudge the ranking. */
-function lifestyleAdjustment(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
-  let points = 0;
-  // Apartment style: a listing in the chosen style (Modern or Vintage) gets +10;
-  // "Something else" gives no points either way.
-  if (profile.apartmentStyle === 'Modern' || profile.apartmentStyle === 'Vintage') {
-    const style = normalizeApartmentStyle(apartment.apartmentStyle);
-    if (style) points += style === profile.apartmentStyle ? 10 : -4;
-  }
-  // Pets are a hard filter (mandatory-requirements.ts), not a ranking factor.
-  if (profile.transportation.includes('Car')) points += parkingScore(apartment) >= 3 ? 6 : parkingScore(apartment) === 0 ? -6 : 0;
-  // Electric car owners: an EV charger within a 10-minute walk earns 3 points.
-  if (
-    profile.transportation.includes('Car') &&
-    profile.carFuelType === 'Electric' &&
-    typeof apartment.evChargerDistanceMinutes === 'number' &&
-    apartment.evChargerDistanceMinutes <= 10
-  ) {
-    points += 3;
-  }
-  if (profile.transportation.includes('Metro') || profile.transportation.includes('Walking')) {
-    const metro = apartment.metroDistanceMinutes;
-    if (typeof metro === 'number') points += metro <= 10 ? 5 : metro > 20 ? -5 : 0;
-  }
-  if (profile.metroDistanceMinutes && typeof apartment.metroDistanceMinutes === 'number') {
-    points += apartment.metroDistanceMinutes <= profile.metroDistanceMinutes ? 6 : -10;
-  }
-  if (profile.bedrooms && apartment.bedrooms != null) {
-    points += apartment.bedrooms >= profile.bedrooms ? 4 : -15;
-  }
-  const people = profile.adults + profile.children;
-  if (apartment.bedrooms != null && apartment.bedrooms > 0 && people > apartment.bedrooms * 2) points -= 10;
+/**
+ * General points: answers the client gave that are not ranked priorities. No rank weight,
+ * the same distance scale, and never for a feature a ranked priority already scores
+ * (Athlete + "Gym" ranked: only the priority counts).
+ */
+export function generalScore(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
+  const ranked = new Set(rankedPriorities(profile));
   const lifestyles = new Set(profile.lifestyles);
-  if (lifestyles.has('RemoteWorker') && hasWorkspace(apartment, profile)) points += 6;
-  if (lifestyles.has('QuietLifestyle') && (apartment.isQuietStreet || hasTag(apartment, 'Quiet street'))) points += 6;
-  // Active/Sporty: proximity to gyms and parks.
+  const transport = new Set(profile.transportation);
+  let points = 0;
+
+  // Style the client chose (Modern or Vintage) and the listing has: +15.
+  if (profile.apartmentStyle === 'Modern' || profile.apartmentStyle === 'Vintage') {
+    if (normalizeApartmentStyle(apartment.apartmentStyle) === profile.apartmentStyle) points += 15;
+  }
+
+  // Car: the parking's own quality points (garage 5, private yard 4, barrier yard 3...), no weight.
+  if (transport.has('Car') && !ranked.has('Parking')) points += parkingScore(apartment);
+  if (transport.has('Car') && profile.carFuelType === 'Electric') {
+    points += walkingDistanceScore(apartment.evChargerDistanceMinutes ?? undefined);
+  }
+
+  // Metro (no longer a priority): for metro users, and students who chose "Metro flexibility". Once.
+  if (transport.has('Metro') || (lifestyles.has('Student') && profile.studentUniversityMode === 'NearMetro')) {
+    points += walkingDistanceScore(apartment.metroDistanceMinutes ?? undefined);
+  }
+
+  // Work at home: one workspace bonus for "I work from home" or "business from home".
+  const wantsWorkspace =
+    lifestyles.has('RemoteWorker') || (lifestyles.has('BusinessProfessional') && profile.businessMode === 'HomeBusiness');
+  if (wantsWorkspace && !ranked.has('Workspace') && hasWorkspace(apartment, profile)) points += 6;
+
+  if (lifestyles.has('QuietLifestyle') && !ranked.has('QuietStreet') && (apartment.isQuietStreet || hasTag(apartment, 'Quiet street'))) {
+    points += 6;
+  }
+
+  // Sporty: gym and park walks, unless ranked (the park is also what a ranked playground measures).
   if (lifestyles.has('Athlete')) {
-    if ((apartment.gymDistanceMinutes ?? 99) <= 10) points += 5;
-    if ((apartment.parkDistanceMinutes ?? 99) <= 10) points += 3;
+    if (!ranked.has('GymNearby')) points += walkingDistanceScore(apartment.gymDistanceMinutes ?? undefined);
+    if (!ranked.has('ParkNearby') && !ranked.has('PlaygroundNearby')) points += walkingDistanceScore(apartment.parkDistanceMinutes ?? undefined);
   }
-  // Student: a chosen university earns points only through the ranked priority
-  // "Proximity to your university" (see applyPriorityScoring), not here.
-  // Metro flexibility: near a metro station (+5 within 10 min). "Does not matter": nothing.
-  if (lifestyles.has('Student') && profile.studentUniversityMode !== 'NearUniversity' && profile.studentUniversityMode !== 'NoPreference') {
-    if (profile.studentUniversityMode === 'NearMetro') {
-      if ((apartment.metroDistanceMinutes ?? 99) <= 10) points += 5;
-    } else if ((listedUniversityMinutes(apartment) ?? 99) <= 15) {
-      points += 5;
-    }
+
+  // Student who did not answer which university: the nearest listed one, unless ranked.
+  if (lifestyles.has('Student') && !profile.studentUniversityMode && !ranked.has('UniversityNearby')) {
+    points += walkingDistanceScore(listedUniversityMinutes(apartment));
   }
-  // Business/professional: near the office they marked, a home office, or (no answer yet) metro / parking.
-  if (lifestyles.has('BusinessProfessional')) points += businessScore(apartment, profile, lifestyles);
-  // Social lifestyle: proximity to cafés and restaurants.
-  if (lifestyles.has('SocialLifestyle') && (apartment.cafeDistanceMinutes ?? 99) <= 10) points += 5;
-  // Frequently hosts guests: enough living/dining space for company.
-  if (
-    lifestyles.has('HostsGuests') &&
-    ((apartment.bedrooms ?? 0) >= 2 || (apartment.sizeSquareMeters ?? 0) >= 80)
-  ) {
+
+  if (lifestyles.has('SocialLifestyle') && !ranked.has('CafesNearby')) {
+    points += walkingDistanceScore(meanMinutes(apartment.cafeDistanceMinutes));
+  }
+
+  if (lifestyles.has('HostsGuests') && ((apartment.bedrooms ?? 0) >= 2 || (apartment.sizeSquareMeters ?? 0) >= 80)) {
     points += 5;
   }
+
+  // Children: the nearer of school and kindergarten, leaving out whichever is ranked.
   if (profile.children > 0) {
-    const school = apartment.schoolDistanceMinutes;
-    const kindergarten = apartment.kindergartenDistanceMinutes;
-    const near = [school, kindergarten].some((m) => typeof m === 'number' && m <= 10);
-    points += near ? 5 : 0;
+    const walks = [
+      ranked.has('SchoolNearby') ? undefined : apartment.schoolDistanceMinutes,
+      ranked.has('KindergartenNearby') ? undefined : apartment.kindergartenDistanceMinutes,
+    ].filter((value): value is number => typeof value === 'number' && value >= 0);
+    if (walks.length) points += walkingDistanceScore(Math.min(...walks));
   }
   return points;
 }
 
-/**
- * Value for money inside the client's budget: a home well under the maximum earns points,
- * one at the very top earns few. Two homes that fit equally well are then ordered so the
- * cheaper one wins (#762 at $1,200 over #696 at $1,800 with the same fit).
- *   price <= 60% of max: +15 · <= 75%: +11 · <= 90%: +6 · <= 100%: +2 · above max: -10
- */
-export function valueScore(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
+/** Dollars the home costs above the client's maximum (0 inside the budget or without one). */
+export function budgetExcessUsd(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
   const price = Number(apartment.price);
   const { max } = budgetRangeUsd(profile);
   if (!price || !max) return 0;
-  const ratio = price / max;
-  return ratio <= 0.6 ? 15 : ratio <= 0.75 ? 11 : ratio <= 0.9 ? 6 : ratio <= 1 ? 2 : -10;
+  return Math.max(0, Math.round(price - max));
+}
+
+/** Progressive over-budget penalty for the ranking: 5 points per started $50 ($50: 5, $250: 25). */
+export function budgetExcessPenalty(excessUsd: number): number {
+  return excessUsd > 0 ? Math.ceil(excessUsd / 50) * 5 : 0;
 }
 
 /**
- * Velven Match ranking. Hard filters (deal type, budget ceiling, district, bedrooms, pets,
- * lease term) are applied before this in mandatory-requirements.ts; this only orders the
- * homes that pass them. Every part is measurable and shows up in "Why it fits you":
- *   priorities  top-5 answers, walking-distance score 0-5 x weight 5/4/3/2/1   (0-75)
- *               "Proximity to your university" (student chose one): 5/4/3 points for a
- *               0-5/6-10/11-15 min walk x weight 10/8/5/3/2 by rank      (0-50)
- *   coverage    +3/+6/+10/+15 when 2/3/4/5 priorities are met                   (0-15)
- *   lifestyle   lifestyle, car/parking, metro, style, household space, half weight (about -15..+20)
- *   value       price against the budget maximum (valueScore)                   (-10..+15)
- *   base        the API's general fit score, at a quarter weight so it cannot
- *               outweigh the client's own priorities                             (0-25)
+ * Velven Match ranking score. Strict filters (deal type, budget excess, bedrooms, pets) and the
+ * order by neighbourhood and budget come first (compareMatchOrder); this orders homes inside them:
+ *   priorities   0-5 points from the distance scale x rank weight 5/4/3/2/1     (0-75)
+ *   general      answers that are not ranked, no weight, never double-counted
+ *   bonus        +3/+6/+10/+15 when 2/3/4/5 priorities are matched (walk <= 5 min or the feature is there)
+ *   over budget  minus 5 points per started $50 above the maximum
  */
 export function applyPriorityScoring(result: HomeMatchResult, profile: HomeMatchProfile): HomeMatchResult {
-  const rawScores = profile.topPriorities.slice(0, 5).map((priority) =>
-    priority === 'UniversityNearby' && !profile.transportation.includes('Walking') &&
-    profile.studentUniversityMode !== 'NearUniversity'
-      ? 0
-      : scorePriority(priority, result.apartment, profile),
-  );
-  const priorities = profile.topPriorities.slice(0, 5);
-  const multiplier = (index: number): number =>
-    isChosenUniversity(priorities[index], profile) ? UNIVERSITY_MULTIPLIERS[index] : PRIORITY_MULTIPLIERS[index];
-  const weightedScore = rawScores.reduce((total, score, index) => total + score * multiplier(index), 0);
-  const satisfied = rawScores.filter((score) => score > 0).length;
-  const coverageBonus = satisfied === 5 ? 15 : satisfied === 4 ? 10 : satisfied === 3 ? 6 : satisfied === 2 ? 3 : 0;
-  const value = valueScore(result.apartment, profile);
-  // The client's top-5 priorities lead; lifestyle answers only fine-tune (half weight).
-  const priorityScore = weightedScore + coverageBonus + Math.round(lifestyleAdjustment(result.apartment, profile) * 0.5) + value;
-  const priorityBreakdown = profile.topPriorities.slice(0, 5).map((priority, index) => ({
+  const apartment = result.apartment;
+  const priorities = rankedPriorities(profile);
+  const rawScores = priorities.map((priority) => scorePriority(priority, apartment, profile));
+  const weightedScore = rawScores.reduce((total, score, index) => total + score * PRIORITY_MULTIPLIERS[index], 0);
+  const matched = priorities.filter((priority) => priorityMatched(priority, apartment, profile)).length;
+  const coverageBonus = priorityMatchBonus(matched);
+  const general = generalScore(apartment, profile);
+  const excess = budgetExcessUsd(apartment, profile);
+  const priorityScore = weightedScore + general + coverageBonus;
+  const priorityBreakdown = priorities.map((priority, index) => ({
     priority: PRIORITY_LABELS[priority] || priority.replace(/([a-z])([A-Z])/g, '$1 $2'),
     rank: index + 1,
     baseScore: rawScores[index],
-    multiplier: multiplier(index),
-    weightedPoints: rawScores[index] * multiplier(index),
+    multiplier: PRIORITY_MULTIPLIERS[index],
+    weightedPoints: rawScores[index] * PRIORITY_MULTIPLIERS[index],
   }));
   return {
     ...result,
     priorityScore,
-    rankingScore: Math.round((result.matchScore || 0) * 0.25) + priorityScore,
+    rankingScore: priorityScore - budgetExcessPenalty(excess),
     priorityBreakdown,
     priorityCoverageBonus: coverageBonus,
+    // For the card: "Matches 3 of your 5 priorities, but exceeds your budget by $120."
+    satisfiedPriorityCount: rawScores.filter((score) => score > 0).length,
+    budgetExcessUsd: excess,
   };
 }

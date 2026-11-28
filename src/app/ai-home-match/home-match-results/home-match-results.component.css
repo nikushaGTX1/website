@@ -1001,3 +1001,7 @@ h1 {
   .mc-detail-grid > div { flex-direction: column; align-items: flex-start; }
   .mc-detail-grid small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; overflow-wrap: normal; }
 }
+
+/* Over the budget (still inside the allowed excess): how it compares, in one line. */
+.mc-budget-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 16px; background: #fff6e0; color: #7a5200; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.mc-budget-note i { flex: none; }

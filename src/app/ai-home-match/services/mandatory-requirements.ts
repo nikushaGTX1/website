@@ -117,14 +117,18 @@ function checkLocation(apartment: HomeMatchApartment, profile: HomeMatchProfile)
 }
 
 function checkBedrooms(apartment: HomeMatchApartment, profile: HomeMatchProfile): Check {
-  const wanted = selectedBedrooms(profile);
+  const wanted = selectedBedrooms(profile).filter((count) => count > 0);
   // Empty = "Let AI decide" or not asked (purchase flow may skip it).
   if (!wanted.length) return 'pass';
   if (apartment.bedrooms === null || apartment.bedrooms === undefined) return 'unknown';
   const count = Number(apartment.bedrooms);
-  // One choice keeps the old "this many or more"; several choices mean one of those counts.
-  if (wanted.length === 1) return wanted[0] <= 0 || count >= wanted[0] ? 'pass' : 'fail';
-  return wanted.some((choice) => (choice >= 4 ? count >= 4 : count === choice)) ? 'pass' : 'fail';
+  // Strict: never fewer than requested, at most 3 more (2 requested: 2-5). Same rule in the API (BedroomRule).
+  return count >= Math.min(...wanted) && count <= Math.max(...wanted) + 3 ? 'pass' : 'fail';
+}
+
+/** Strict bedroom filter, applied before ranking: a home with too few (or 4+ extra) bedrooms never appears. */
+export function bedroomsAllowed(apartment: HomeMatchApartment, profile: HomeMatchProfile): boolean {
+  return checkBedrooms(apartment, profile) !== 'fail';
 }
 
 /** "2", "4+", or "1/2/4+" for mismatch messages. */
@@ -284,21 +288,22 @@ export interface BudgetRates {
 export const DEFAULT_BUDGET_RATES: BudgetRates = { usdGel: 2.7, usdEur: 0.92 };
 
 /**
- * Rental budget tolerance: a fixed number of dollars above the maximum, never more than $300.
- *   max <= $450: +$100 · <= $750: +$150 · <= $1,200: +$200 · <= $2,000: +$250 · above: +$300
- * (a $2,450 budget never gets a $3,000 home). Over-budget homes are shown as such, never as
- * "within your budget". Purchases get no tolerance. The API applies the same rule (RentalBudgetPolicy).
+ * Budget excess: how far above the client's maximum a home may cost and still appear (ranked
+ * after every home inside the budget). Anything dearer is not shown.
+ *   maximum $2,000 or more: +$300 · $1,000-$1,999: +$200 · below $1,000: +$150
+ * ($2,000 -> up to $2,300; $1,000 -> $1,200; $900 -> $1,050). The API applies the same table
+ * (RentalBudgetPolicy).
  */
-export function rentToleranceUsd(maxUsd: number): number {
-  return maxUsd <= 450 ? 100 : maxUsd <= 750 ? 150 : maxUsd <= 1200 ? 200 : maxUsd <= 2000 ? 250 : 300;
+export function budgetExcessLimitUsd(maxUsd: number): number {
+  return maxUsd >= 2000 ? 300 : maxUsd >= 1000 ? 200 : 150;
 }
 
-/** Highest price (USD) Velven Match may recommend for a maximum budget (USD). */
-export function maxRecommendedPriceUsd(maxUsd: number, goal: HomeMatchProfile['propertyGoal']): number {
+/** Highest price (USD) Velven Match may show for a maximum budget (USD). */
+export function maxRecommendedPriceUsd(maxUsd: number, _goal?: HomeMatchProfile['propertyGoal']): number {
   // Cents precision, so a GEL budget converting to exactly $1,000 is not read as $1,000.0001.
   const max = Math.round(maxUsd * 100) / 100;
-  if (goal !== 'Rent' || max <= 0) return max;
-  return max + rentToleranceUsd(max);
+  if (max <= 0) return max;
+  return max + budgetExcessLimitUsd(max);
 }
 
 /** Converts an amount in the profile's currency to USD. */
@@ -369,8 +374,12 @@ export function compareMatchOrder(
 ): number {
   const group = (status?: RequirementStatus) => (status === 'confirm' ? 1 : status === 'alternative' ? 2 : 0);
   return (
-    group(a.status) - group(b.status) ||
+    // The chosen neighbourhood is the strictest order: a high score never lifts a home from a
+    // farther district above a suitable one in the chosen district. Then inside the budget
+    // before over it, then everything else.
     locationRank(a.apartment, profile) - locationRank(b.apartment, profile) ||
+    group(a.status) - group(b.status) ||
+    budgetRank(a.apartment, profile) - budgetRank(b.apartment, profile) ||
     petConfirmationRank(a.apartment, profile) - petConfirmationRank(b.apartment, profile) ||
     availabilityRank(a.apartment, profile) - availabilityRank(b.apartment, profile) ||
     b.score - a.score
@@ -414,6 +423,13 @@ function distanceToChosenDistricts(apartment: HomeMatchApartment, profile: HomeM
     const h = Math.sin(rad(cLat - lat) / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(cLat)) * Math.sin(rad(cLng - lng) / 2) ** 2;
     return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
   }));
+}
+
+/** Homes inside the budget before over-budget ones (their score already carries the excess penalty). */
+export function budgetRank(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
+  const { max } = budgetRangeUsd(profile);
+  const price = Number(apartment.price);
+  return max !== null && price > max + 0.005 ? 1 : 0;
 }
 
 export function petConfirmationRank(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
@@ -581,9 +597,9 @@ export function evaluateMandatoryRequirements(
   } else if (price > 0 && budget.max !== null && price > budget.max + 0.005) {
     const maximum = formatBudgetAmount(Number(profile.budgetMax), profile.currency);
     if (price <= maxRecommendedPriceUsd(budget.max, profile.propertyGoal) + 0.005) {
-      // Inside the rental tolerance: shown, but never as "within your budget" or a top match.
+      // Inside the allowed excess: shown after the homes inside the budget, never as "within your budget".
       overBudgetUsd = price - budget.max;
-      confirmations.push(`Budget: ${money(overBudgetUsd)}/month above your maximum of ${maximum}`);
+      confirmations.push(`Budget: ${money(overBudgetUsd)}${profile.propertyGoal === 'Rent' ? '/month' : ''} above your maximum of ${maximum}`);
     } else {
       mismatches.push(`Budget: ${money(price)} is above your maximum of ${maximum}`);
     }

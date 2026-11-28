@@ -42,6 +42,8 @@
       <a class="why-all" *ngIf="matched" [routerLink]="['/apartments', apartment.id]" [queryParams]="{ matchSearch: searchId }" (click)="opened.emit(apartment)">See all reasons <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </div>
 
+    <p class="budget-note" *ngIf="budgetNote" role="note"><i class="fa-solid fa-coins" aria-hidden="true"></i><span>{{ budgetNote }}</span></p>
+
     <div class="terms" *ngIf="availableFrom || deposit">
       <p class="parking available-row" *ngIf="availableFrom" data-no-translate><i class="fa-regular fa-calendar" aria-hidden="true"></i><span>{{ available.label }}: <b>{{ available.date }}</b></span></p>
       <p class="deposit" *ngIf="deposit">

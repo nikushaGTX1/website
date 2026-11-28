@@ -73,7 +73,6 @@ const FEATURES: Record<string, Tri> = {
   hasSecurity: ['დაცვა / კონსიერჟი', 'Security / concierge', 'Охрана / консьерж'],
   isModernBuilding: ['თანამედროვე, მოვლილი შენობა', 'Modern, well-kept building', 'Современный ухоженный дом'],
   hasIsolatedBedrooms: ['იზოლირებული საძინებლები', 'Separate bedrooms', 'Изолированные спальни'],
-  hasCompanyLease: ['კომპანიაზე იჯარის გაფორმება შესაძლებელია', 'Company lease possible', 'Возможна аренда на компанию'],
 };
 const PARKING: Record<string, Tri> = {
   Garage: ['გარაჟი', 'garage', 'гараж'],

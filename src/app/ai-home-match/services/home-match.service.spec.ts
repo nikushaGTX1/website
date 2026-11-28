@@ -43,5 +43,5 @@ test('loads every response page before ranking', async () => {
   const ranked = await firstValueFrom(service.findRankedMatches(profile));
   assert.equal(pages.length, 2);
   assert.equal(ranked.length, 51);
-  assert.equal(ranked[0].apartment.id, 51);
+  assert.ok(ranked.some((home) => home.apartment.id === 51)); // the second page is included
 });

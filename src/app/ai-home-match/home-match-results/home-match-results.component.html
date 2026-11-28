@@ -142,6 +142,9 @@
       <i class="fa-solid" [ngClass]="kind === 'exact' ? 'fa-circle-check' : kind === 'confirm' ? 'fa-circle-info' : 'fa-triangle-exclamation'" aria-hidden="true"></i>
       <span>{{ cardHeadline(kind, matchIndex) }}</span>
     </div>
+    <p class="mc-budget-note" *ngIf="budgetNote(result) as note" role="note">
+      <i class="fa-solid fa-coins" aria-hidden="true"></i><span>{{ note }}</span>
+    </p>
 
     <div class="body mc-body">
       <div class="mc-head">

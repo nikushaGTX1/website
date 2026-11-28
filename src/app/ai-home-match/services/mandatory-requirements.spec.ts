@@ -13,6 +13,7 @@ import {
   selectedPets,
   evaluateMandatoryRequirements,
   withinBudgetCeiling,
+  bedroomsAllowed,
 } from './mandatory-requirements';
 
 const rates = { usdGel: 2.7, usdEur: 0.92 };
@@ -106,8 +107,8 @@ test('VELVEN-028: Vake home is an alternative when Saburtalo was chosen', () => 
   assert.ok(result.mismatches.some((note) => note.startsWith('Location')));
 });
 
-// Rental tolerance: fixed dollars above the maximum, at most $300.
-for (const [max, ceiling] of [[400, 500], [600, 750], [1000, 1200], [1400, 1650], [2000, 2250], [2450, 2750], [3000, 3300]]) {
+// Budget excess: $2,000+ -> +$300, $1,000-$1,999 -> +$200, below $1,000 -> +$150.
+for (const [max, ceiling] of [[900, 1050], [999, 1149], [1000, 1200], [1400, 1600], [1999, 2199], [2000, 2300], [3000, 3300]]) {
   test(`budget $${max}: ceiling is $${ceiling}`, () => {
     assert.equal(maxRecommendedPriceUsd(max, 'Rent'), ceiling);
     const p = profile({ budgetMin: 0, budgetMax: max });
@@ -116,9 +117,9 @@ for (const [max, ceiling] of [[400, 500], [600, 750], [1000, 1200], [1400, 1650]
   });
 }
 
-test('purchases get no tolerance', () => {
-  assert.equal(maxRecommendedPriceUsd(300000, 'Buy'), 300000);
-  assert.equal(withinBudgetCeiling(300001, profile({ propertyGoal: 'Buy', budgetMin: 0, budgetMax: 300000 }), rates), false);
+test('purchases use the same excess table', () => {
+  assert.equal(maxRecommendedPriceUsd(300000, 'Buy'), 300300);
+  assert.equal(withinBudgetCeiling(300301, profile({ propertyGoal: 'Buy', budgetMin: 0, budgetMax: 300000 }), rates), false);
 });
 
 test('GEL budget equal to $1,000 gets the $200 tolerance', () => {
@@ -180,16 +181,15 @@ test('older profiles with a single petType still work', () => {
   assert.equal(petListLabel(['Dog', 'Cat']), 'dog and cat');
 });
 
-test('one bedroom choice means that many or more; several choices mean one of those counts', () => {
+test('bedrooms are strict: never fewer than requested, at most 3 more', () => {
   const single = profile({ bedrooms: 2, bedroomChoices: [2] });
-  assert.equal(evaluateMandatoryRequirements(apartment({ bedrooms: 3 }), single, rates).mismatches.length, 0);
+  for (const bedrooms of [2, 3, 4, 5]) assert.equal(bedroomsAllowed(apartment({ bedrooms }), single), true, String(bedrooms));
+  for (const bedrooms of [1, 6]) assert.equal(bedroomsAllowed(apartment({ bedrooms }), single), false, String(bedrooms));
   assert.equal(evaluateMandatoryRequirements(apartment({ bedrooms: 1 }), single, rates).status, 'alternative');
 
   const several = profile({ bedrooms: 1, bedroomChoices: [1, 2, 4] });
-  for (const bedrooms of [1, 2, 5])
-    assert.equal(evaluateMandatoryRequirements(apartment({ bedrooms }), several, rates).mismatches.length, 0, String(bedrooms));
-  const three = evaluateMandatoryRequirements(apartment({ bedrooms: 3 }), several, rates);
-  assert.deepEqual(three.mismatches, ['Bedrooms: 3, you need 1/2/4+']);
+  for (const bedrooms of [1, 3, 7]) assert.equal(bedroomsAllowed(apartment({ bedrooms }), several), true, String(bedrooms));
+  assert.equal(bedroomsAllowed(apartment({ bedrooms: 8 }), several), false);
 
   // Older saved profiles only had `bedrooms`.
   assert.equal(evaluateMandatoryRequirements(apartment({ bedrooms: 1 }), profile({ bedrooms: 2 }), rates).status, 'alternative');

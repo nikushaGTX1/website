@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { EMPTY_HOME_MATCH_PROFILE, HomeMatchProfile } from '../models/home-match-profile';
 import { HomeMatchApartment, HomeMatchResult } from '../models/home-match-result';
 import { compareMatchOrder, evaluateMandatoryRequirements } from './mandatory-requirements';
-import { applyPriorityScoring, valueScore } from './priority-scoring';
+import { applyPriorityScoring, generalScore, priorityMatchBonus, scorePriority, walkingDistanceScore } from './priority-scoring';
 import { explainHomeMatch } from './match-explanations';
 
 const rates = { usdGel: 2.7, usdEur: 0.92 };
@@ -26,7 +26,7 @@ const persona: HomeMatchProfile = {
   transportation: ['Car'],
   carFuelType: 'Electric',
   lifestyles: ['Athlete'],
-  topPriorities: ['ParkNearby', 'Parking', 'GymNearby', 'MetroNearby', 'SupermarketNearby'],
+  topPriorities: ['ParkNearby', 'Parking', 'GymNearby', 'PublicTransportNearby', 'SupermarketNearby'],
   rentalDuration: 'TwelveMonths',
   moveInTiming: 'Immediately',
   adults: 2,
@@ -77,29 +77,85 @@ test('ordering: free now first, later availability after', () => {
   assert.deepEqual(ids, [12, 11]);
 });
 
-test('value: with the same fit, the cheaper home ranks first (#762 $1,200 over #696 $1,800)', () => {
+test('budget: no price points; inside the budget first, then over it with a growing penalty', () => {
+  // Same fit, different prices inside the budget: equal scores (price gives no points).
+  const cheap = applyPriorityScoring({ apartment: home(1, { price: 1000 }), matchScore: 99 } as HomeMatchResult, persona);
+  const dear = applyPriorityScoring({ apartment: home(2, { price: 2000 }), matchScore: 0 } as HomeMatchResult, persona);
+  assert.equal(cheap.rankingScore, dear.rankingScore);
+  // A much better home $250 over the $2,000 budget still ranks after a weaker one inside it.
   const ids = rank([
-    home(696, { price: 1800, hasParking: false, evChargerDistanceMinutes: 20 }),
-    home(762, { price: 1200, hasParking: true, evChargerDistanceMinutes: 1 }),
+    home(31, { price: 2250, parkDistanceMinutes: 2, gymDistanceMinutes: 2, groceryDistanceMinutes: 2 }),
+    home(32, { price: 1900, parkDistanceMinutes: 17, gymDistanceMinutes: 17, groceryDistanceMinutes: 17, hasParking: false }),
+    home(33, { price: 2050, parkDistanceMinutes: 2, gymDistanceMinutes: 2, groceryDistanceMinutes: 2 }),
   ]);
-  assert.deepEqual(ids, [762, 696]);
-  assert.ok(valueScore(home(1, { price: 1200 }), persona) > valueScore(home(1, { price: 1800 }), persona));
+  assert.deepEqual(ids, [32, 33, 31]); // $50 over before $250 over
+  const over = applyPriorityScoring({ apartment: home(34, { price: 2120 }), matchScore: 0 } as HomeMatchResult, persona);
+  assert.equal(over.budgetExcessUsd, 120);
+  assert.equal(over.rankingScore, (over.priorityScore ?? 0) - 15); // 3 started $50 steps x 5
 });
 
-test('explanations: priorities say why they matter, metro is included, a district is not "the place you chose"', () => {
-  const reasons = explainHomeMatch(home(1), { ...persona, topPriorities: ['SelectedLocationNearby', ...persona.topPriorities] });
+test('one distance scale for everything: 5/4/3/2/1/0 at 5/8/12/15/18 minutes', () => {
+  assert.deepEqual([0, 5, 6, 8, 9, 12, 13, 15, 16, 18, 19].map(walkingDistanceScore), [5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0]);
+  const apartment = home(40, { busStopDistanceMinutes: 7, entertainmentDistanceMinutes: 11, cafeDistanceMinutes: 14 });
+  assert.equal(scorePriority('PublicTransportNearby', apartment, persona), 4); // bus stop, not metro
+  assert.equal(scorePriority('EntertainmentNearby', apartment, persona), 3);
+  assert.equal(scorePriority('CafesNearby', apartment, persona), 2);
+  assert.equal(scorePriority('PlaygroundNearby', apartment, persona), walkingDistanceScore(6)); // park walk
+});
+
+test('no double counting: a ranked priority replaces the character points for the same feature', () => {
+  const athlete = { ...persona, transportation: [], lifestyles: ['Athlete'], apartmentStyle: '', topPriorities: [] as string[] };
+  const apartment = home(41, { gymDistanceMinutes: 4, parkDistanceMinutes: 10 });
+  assert.equal(generalScore(apartment, athlete), 5 + 3); // gym 4 min + park 10 min, no weight
+  assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['GymNearby'] }), 3); // gym only via the priority
+  assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['GymNearby', 'ParkNearby'] }), 0);
+});
+
+test('general points: style +15, car parking without weight, metro for metro users, no business +5, no bedroom or resident points', () => {
+  const base = { ...persona, lifestyles: [] as string[], transportation: [] as string[], topPriorities: [] as string[], apartmentStyle: '' as const };
+  const apartment = home(42, { apartmentStyle: 'Modern', metroDistanceMinutes: 7, description: dogOk + ' | Parking type: Garage | Parking score: 5' });
+  assert.equal(generalScore(apartment, { ...base, apartmentStyle: 'Modern' }), 15);
+  assert.equal(generalScore(apartment, { ...base, apartmentStyle: 'Vintage' }), 0); // no -4 any more
+  assert.equal(generalScore(apartment, { ...base, transportation: ['Car'] }), 5); // garage quality, no multiplier
+  assert.equal(generalScore(apartment, { ...base, transportation: ['Car'], topPriorities: ['Parking'] }), 0); // ranked instead
+  assert.equal(generalScore(apartment, { ...base, transportation: ['Metro'] }), 4); // 7 min on the scale
+  assert.equal(generalScore(apartment, { ...base, lifestyles: ['BusinessProfessional'] }), 0); // old metro/parking +5 removed
+  assert.equal(generalScore(apartment, { ...base, adults: 7, bedrooms: 4 }), 0); // residents and bedrooms give nothing
+});
+
+test('priority bonus counts only walks of 5 minutes or less (and features that are there)', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(priorityMatchBonus), [0, 3, 6, 10, 15]);
+  const profile = { ...persona, topPriorities: ['ParkNearby', 'GymNearby', 'SupermarketNearby', 'BalconyOrTerrace'] };
+  const near = applyPriorityScoring({ apartment: home(43, { parkDistanceMinutes: 3, gymDistanceMinutes: 5, groceryDistanceMinutes: 4, hasBalcony: true }), matchScore: 0 } as HomeMatchResult, profile);
+  const far = applyPriorityScoring({ apartment: home(44, { parkDistanceMinutes: 12, gymDistanceMinutes: 12, groceryDistanceMinutes: 12, hasBalcony: true }), matchScore: 0 } as HomeMatchResult, profile);
+  assert.equal(near.priorityCoverageBonus, 10); // 4 matched
+  assert.equal(far.priorityCoverageBonus, 0); // 1 matched (the balcony)
+});
+
+test('office is a normal priority measured from the two map points (no Google request)', () => {
+  const office = { ...persona, lifestyles: ['BusinessProfessional'], businessMode: 'NearOffice' as const, officeLatitude: 41.7175, officeLongitude: 44.7300, topPriorities: ['OfficeNearby'] };
+  const close = home(45, { propertyLatitude: 41.7151, propertyLongitude: 44.7271 }); // ~0.36 km -> ~4 min
+  assert.equal(scorePriority('OfficeNearby', close, office), 5);
+  assert.equal(generalScore(close, office), 0); // no office points outside the priority
+});
+
+test('location first: a better-scoring home in another district never passes one in the chosen district', () => {
+  const flexibleArea = { ...persona };
+  const items = [home(46, { district: 'Vake', parkDistanceMinutes: 18, gymDistanceMinutes: 18 }), home(47, { district: 'Saburtalo', parkDistanceMinutes: 1, gymDistanceMinutes: 1 })]
+    .map((apartment) => ({ apartment, status: evaluateMandatoryRequirements(apartment, flexibleArea, rates).status, score: applyPriorityScoring({ apartment, matchScore: 0 } as HomeMatchResult, flexibleArea).rankingScore ?? 0 }))
+    .sort((a, b) => compareMatchOrder(a, b, flexibleArea))
+    .map((item) => item.apartment.id);
+  assert.deepEqual(items, [46, 47]);
+});
+
+test('explanations: priorities say why they matter; removed priorities and a pinned place are ignored', () => {
+  const reasons = explainHomeMatch(home(1, { busStopDistanceMinutes: 3 }), { ...persona, topPriorities: ['SelectedLocationNearby', 'MetroNearby', ...persona.topPriorities] });
   assert.equal(reasons[0].title, 'Park');
   assert.equal(reasons[0].reason, 'To walk your dog');
   assert.ok(reasons.some((item) => item.title === 'Parking for your car' && item.reason === 'For your car'));
-  assert.ok(reasons.some((item) => item.title === 'Metro'));
+  assert.ok(reasons.some((item) => item.title === 'Bus stop'));
+  assert.ok(!reasons.some((item) => item.title === 'Metro')); // this client does not travel by metro
   assert.ok(!reasons.some((item) => /place you chose/.test(item.title)));
-
-  // A pinned place has no saved walking route: Velven Match does not guess from a straight line.
-  const pinned = explainHomeMatch(
-    home(1, { propertyLatitude: 41.7151, propertyLongitude: 44.7271 }),
-    { ...persona, topPriorities: ['SelectedLocationNearby'], proximityTarget: 'your office', proximityLatitude: 41.7175, proximityLongitude: 44.7300 },
-  );
-  assert.ok(!pinned.some((item) => /min walk to your office/.test(item.title)));
 });
 
 test('street parking is not "Parking for your car"', () => {
@@ -127,7 +183,7 @@ test('a listing in another named area ("ლისი") is not shown for a Vake-o
 });
 
 test('student near their own university: only the saved walk to that university counts; metro flexibility uses the metro', async () => {
-  const { scorePriority, universityDistancePoints } = await import('./priority-scoring');
+  const { scorePriority } = await import('./priority-scoring');
   const student: HomeMatchProfile = {
     ...persona, lifestyles: ['Student'], topPriorities: ['UniversityNearby'], transportation: ['Metro'],
     studentUniversityMode: 'NearUniversity', studentUniversityId: 'iliauni',
@@ -147,20 +203,19 @@ test('student near their own university: only the saved walk to that university 
   const otherReasons = explainHomeMatch(far, student);
   assert.ok(!otherReasons.some((item) => item.title === 'University' || item.title === 'Your university'));
 
-  // Own weights: 0-5 min 5 points, 6-10 min 4, 11-15 min 3; x10 as 1st priority, x8 as 2nd.
-  assert.deepEqual([4, 8, 14, 20].map((m) => universityDistancePoints(m)), [5, 4, 3, 0]);
+  // Standard scale and weights, like every priority: 4 min -> 5 points x5 as the 1st priority.
   const first = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, student).priorityBreakdown?.[0];
-  assert.equal(first?.multiplier, 10);
-  assert.equal(first?.weightedPoints, 50);
+  assert.equal(first?.multiplier, 5);
+  assert.equal(first?.weightedPoints, 25);
   const second = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, { ...student, topPriorities: ['QuietStreet', 'UniversityNearby'] }).priorityBreakdown?.[1];
-  assert.equal(second?.multiplier, 8);
+  assert.equal(second?.multiplier, 4);
   const unranked = { ...student, topPriorities: ['QuietStreet'] };
   assert.equal(
     applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, unranked).rankingScore,
     applyPriorityScoring({ apartment: far, matchScore: 60 } as HomeMatchResult, unranked).rankingScore,
   );
 
-  const metro: HomeMatchProfile = { ...student, studentUniversityMode: 'NearMetro', topPriorities: ['MetroNearby'] };
+  const metro: HomeMatchProfile = { ...student, studentUniversityMode: 'NearMetro', topPriorities: [] };
   const byMetro = applyPriorityScoring({ apartment: home(3, { metroDistanceMinutes: 4 }), matchScore: 60 } as HomeMatchResult, metro).rankingScore ?? 0;
   const noMetro = applyPriorityScoring({ apartment: home(4, { metroDistanceMinutes: 40 }), matchScore: 60 } as HomeMatchResult, metro).rankingScore ?? 0;
   assert.ok(byMetro > noMetro);

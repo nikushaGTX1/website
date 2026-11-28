@@ -425,64 +425,6 @@
               >I am flexible about location
             </button>
           </div>
-          <div class="sub">
-            <label for="proximity">Is there a specific place you would like to live near?</label
-            ><select
-              id="proximity"
-              [ngModel]="profile.proximityTarget"
-              (ngModelChange)="choose('proximityTarget', $event)"
-            >
-              <option value="">Choose if relevant</option>
-              <option
-                *ngFor="
-                  let item of [
-                    'Workplace',
-                    'University',
-                    'School',
-                    'FamilyMemberWorkplace',
-                    'SpecificAddress',
-                    'No',
-                  ]; trackBy: trackOption
-                "
-                [value]="item"
-              >
-                {{ proximityTargetLabel(item) }}
-              </option></select
-            ><label *ngIf="profile.proximityTarget && profile.proximityTarget !== 'No'"
-              class="proximity-address-field"
-              >Address<input
-                [(ngModel)]="profile.proximityAddress"
-                (ngModelChange)="onProximityAddressInput()"
-                (focus)="proximitySuggestOpen = true"
-                (blur)="onProximityAddressBlur()"
-                (keydown.escape)="proximitySuggestOpen = false"
-                placeholder="Enter a nearby address"
-                autocomplete="off"
-              />
-              <div
-                class="proximity-suggestions"
-                *ngIf="proximitySuggestOpen && proximitySuggestions.length"
-              >
-                <button
-                  type="button"
-                  *ngFor="let suggestion of proximitySuggestions; trackBy: trackOption"
-                  (pointerdown)="selectProximitySuggestion(suggestion)"
-                >
-                  <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
-                  <span
-                    ><b>{{ suggestion.label }}</b
-                    ><small>{{ suggestion.district }}</small></span
-                  >
-                </button>
-              </div>
-              <p class="proximity-required" *ngIf="!profile.proximityAddress?.trim() && profile.proximityLatitude == null">
-                Enter the address, so we can measure the distance to it.
-              </p>
-              <p class="proximity-no-match" *ngIf="showProximityNoResults">
-                No matching street found.
-              </p></label
-            >
-          </div>
         </div>
         <form class="budget" *ngSwitchCase="3" [formGroup]="budgetForm">
           <div class="budget-picker">

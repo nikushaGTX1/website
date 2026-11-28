@@ -12,6 +12,7 @@ import {
   petsExplicitlyProhibited,
   petConfirmationRank,
   withinBudgetCeiling,
+  bedroomsAllowed,
 } from './mandatory-requirements';
 import { applyPriorityScoring } from './priority-scoring';
 
@@ -58,7 +59,9 @@ export class HomeMatchService {
           // Prices are stored in USD; the budget is converted from GEL/EUR before comparing.
           // Homes below the minimum stay in the list and are classified as alternatives.
           withinBudgetCeiling(Number(match.apartment.price), profile, this.currency.rates) &&
-          !petsExplicitlyProhibited(match.apartment, profile),
+          !petsExplicitlyProhibited(match.apartment, profile) &&
+          // Bedrooms are strict: never fewer than asked, at most 3 more.
+          bedroomsAllowed(match.apartment, profile),
       )
       .map((match) => applyPriorityScoring(match, profile))
       .sort((a, b) => petConfirmationRank(a.apartment, profile) - petConfirmationRank(b.apartment, profile) ||

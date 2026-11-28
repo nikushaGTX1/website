@@ -9,7 +9,7 @@ import {
   type BudgetRates,
   type RequirementEvaluation,
 } from './mandatory-requirements';
-import { chosenUniversityMinutes, hasPrivateParking, scorePriority, hasWorkspace } from './priority-scoring';
+import { chosenUniversityMinutes, hasPrivateParking, scorePriority, hasWorkspace, officeWalkingMinutes, rankedPriorities } from './priority-scoring';
 import { parseParkingCost } from '../../utils/parking-cost';
 
 /** "Included in the price", "Extra $100" or "Paid parking"; '' when the listing does not say. */
@@ -106,44 +106,33 @@ export function explainHomeMatch(
     ModernMaintainedBuilding: ['Modern, well-kept building', 'fa-building'],
     IsolatedBedrooms: ['Separate bedrooms', 'fa-door-closed'],
     AwayFromNightlife: ['Away from nightlife', 'fa-moon'],
-    CompanyLeaseAvailable: ['Company lease available', 'fa-file-signature'],
   };
-  for (const code of p.topPriorities.slice(0, 5)) {
+  for (const code of rankedPriorities(p)) {
     switch (code) {
       case 'Parking': push(parking('For your car')); break;
       case 'QuietStreet': push(quiet('For calm, quiet evenings')); break;
       case 'Workspace': push(workspace('Room to work from home', 'fa-laptop')); break;
       case 'ParkNearby':
         push(near('parkDistanceMinutes', 'Park', dog ? 'To walk your dog' : kids ? 'Outdoor space for your children' : 'For your daily walks', 'fa-tree')); break;
-      case 'PlaygroundNearby':
-      case 'PlaygroundOrSportsFieldNearby': push(near('parkDistanceMinutes', 'Park', 'Outdoor space for your children', 'fa-tree')); break;
+      case 'PlaygroundNearby': push(near('parkDistanceMinutes', 'Playground', "Children's or sports playground", 'fa-child-reaching')); break;
       case 'GymNearby': push(near('gymDistanceMinutes', 'Gym', 'For your workouts', 'fa-dumbbell')); break;
-      case 'MetroNearby':
-      case 'PublicTransportNearby': push(near('metroDistanceMinutes', 'Metro', 'To get around the city without a car', 'fa-train-subway')); break;
+      case 'PublicTransportNearby': push(near('busStopDistanceMinutes', 'Bus stop', 'To get around the city without a car', 'fa-bus')); break;
       case 'SchoolNearby': push(near('schoolDistanceMinutes', 'School', 'For your children', 'fa-school')); break;
       case 'KindergartenNearby': push(near('kindergartenDistanceMinutes', 'Kindergarten', 'For your little ones', 'fa-children')); break;
       case 'UniversityNearby':
         push(p.studentUniversityMode === 'NearUniversity' ? chosenUniversity() : near('universityDistanceMinutes', 'University', 'For your studies', 'fa-graduation-cap'));
         break;
-      case 'CafesNearby':
-      case 'CafesAndRestaurantsNearby':
-      case 'CafesOrCoworkingNearby':
-      case 'MeetingPlacesNearby':
-      case 'StudySpacesNearby': push(near('cafeDistanceMinutes', 'Café', 'To meet friends or work outside', 'fa-mug-hot')); break;
+      case 'CafesNearby': push(near('cafeDistanceMinutes', 'Café', 'Cafés, restaurants and meeting places', 'fa-mug-hot')); break;
       case 'EverydayServicesNearby':
       case 'SupermarketNearby': push(near('groceryDistanceMinutes', 'Supermarket', 'For everyday shopping on foot', 'fa-basket-shopping')); break;
-      case 'PharmacyNearby':
-      case 'ClinicNearby': push(near('pharmacyDistanceMinutes', 'Pharmacy', 'For everyday health needs', 'fa-prescription-bottle-medical')); break;
-      case 'OfficeNearby':
-        // No saved walking route to the client's office: nothing to claim.
+      case 'PharmacyNearby': push(near('pharmacyDistanceMinutes', 'Pharmacy', 'For everyday health needs', 'fa-prescription-bottle-medical')); break;
+      case 'OfficeNearby': {
+        // From the listing's map point to the office the client marked (no Google request).
+        const minutes = officeWalkingMinutes(apartment, p);
+        if (minutes !== undefined && minutes <= MATCH_WALK_LIMIT) push({ title: 'Near your office', reason: 'A short trip to work', icon: 'fa-briefcase', meta: `${Math.round(minutes)} min` });
         break;
-      case 'CityCenterNearby':
-      case 'EntertainmentNearby':
-        if (scorePriority(code, apartment, p) >= 2) push({ title: 'Close to the city centre', reason: 'Restaurants and evenings out nearby', icon: 'fa-city' });
-        break;
-      case 'SelectedLocationNearby':
-        // A pinned place has no saved walking route (Velven Match reads saved routes only).
-        break;
+      }
+      case 'EntertainmentNearby': push(near('entertainmentDistanceMinutes', 'Bars and places to go out', 'For evenings out', 'fa-champagne-glasses')); break;
       default:
         if (features[code] && scorePriority(code, apartment, p) > 0) push({ title: features[code][0], reason: top, icon: features[code][1] });
     }
@@ -170,12 +159,11 @@ export function explainHomeMatch(
     if (p.businessMode === 'HomeBusiness') {
       push(workspace('Room for your business', 'fa-house-laptop'));
     }
-    push(near('metroDistanceMinutes', 'Metro', 'Handy for meetings', 'fa-train-subway'));
   }
   if (lifestyles.has('Student')) {
     if (p.studentUniversityMode === 'NearUniversity') push(chosenUniversity());
     else if (!p.studentUniversityMode) push(near('universityDistanceMinutes', 'University', 'Handy for your studies', 'fa-graduation-cap'));
-    if (p.studentUniversityMode !== 'NoPreference') push(near('metroDistanceMinutes', 'Metro', 'Handy for your studies', 'fa-train-subway'));
+    if (p.studentUniversityMode === 'NearMetro') push(near('metroDistanceMinutes', 'Metro', 'Handy for your studies', 'fa-train-subway'));
   }
   if (lifestyles.has('QuietLifestyle')) {
     push(quiet('Matches your quiet lifestyle'));
@@ -189,7 +177,7 @@ export function explainHomeMatch(
   // 4. Other answers: car, children, pets, style, everyday routine.
   if (p.transportation.includes('Car')) push(parking('Parking available'));
   for (const place of preferencePlaces(apartment, p)) push(near(place.field, place.title, place.reason, place.icon));
-  push(near('metroDistanceMinutes', 'Metro', 'To get around the city', 'fa-train-subway'));
+  if (p.transportation.includes('Metro')) push(near('metroDistanceMinutes', 'Metro', 'You travel by metro', 'fa-train-subway'));
   if ((p.apartmentStyle === 'Modern' || p.apartmentStyle === 'Vintage') && normalizeApartmentStyle(apartment.apartmentStyle) === p.apartmentStyle) {
     push({ title: 'Your style of home', reason: answerLabel(p.apartmentStyle), icon: 'fa-couch' });
   }
@@ -207,7 +195,7 @@ function preferencePlaces(apartment: HomeMatchApartment, p: HomeMatchProfile): A
   reason: string;
   icon: string;
 }> {
-  const priorities = new Set(p.topPriorities.slice(0, 5));
+  const priorities = new Set(rankedPriorities(p));
   const lifestyles = new Set(p.lifestyles);
   const ages = new Set(p.children > 0 ? p.childrenAgeGroups : []);
   const hasKids = p.children > 0;
@@ -237,8 +225,7 @@ function preferencePlaces(apartment: HomeMatchApartment, p: HomeMatchProfile): A
   offer('parkDistanceMinutes', 'Park', 'fa-tree', [
     [dog, 'Great for walking your dog'],
     [
-      hasKids &&
-        (priorities.has('PlaygroundNearby') || priorities.has('PlaygroundOrSportsFieldNearby')),
+      hasKids && priorities.has('PlaygroundNearby'),
       'Playground and outdoor space for your children',
     ],
     [lifestyles.has('Athlete'), 'Matches your outdoor lifestyle'],
@@ -277,31 +264,18 @@ function preferencePlaces(apartment: HomeMatchApartment, p: HomeMatchProfile): A
     [walks, 'Everyday shopping on foot'],
   ]);
   offer('pharmacyDistanceMinutes', 'Pharmacy', 'fa-prescription-bottle-medical', [
-    [everyday || priorities.has('ClinicNearby'), 'Everyday services close by'],
+    [everyday, 'Everyday services close by'],
   ]);
   offer('metroDistanceMinutes', 'Metro', 'fa-train-subway', [
     [p.transportation.includes('Metro'), 'Metro is part of your routine'],
-    [
-      priorities.has('MetroNearby') || priorities.has('PublicTransportNearby'),
-      'One of your top priorities',
-    ],
+  ]);
+  offer('busStopDistanceMinutes', 'Bus stop', 'fa-bus', [
+    [priorities.has('PublicTransportNearby'), 'One of your top priorities'],
   ]);
   offer('cafeDistanceMinutes', 'Café', 'fa-mug-hot', [
-    [
-      lifestyles.has('RemoteWorker') || priorities.has('CafesOrCoworkingNearby'),
-      'Good for working remotely',
-    ],
-    [
-      lifestyles.has('SocialLifestyle') ||
-        priorities.has('CafesAndRestaurantsNearby') ||
-        priorities.has('CafesNearby'),
-      'Matches your social lifestyle',
-    ],
-    [
-      lifestyles.has('BusinessProfessional') || priorities.has('MeetingPlacesNearby'),
-      'Handy for meetings',
-    ],
-    [lifestyles.has('Student') || priorities.has('StudySpacesNearby'), 'A place to study nearby'],
+    [lifestyles.has('RemoteWorker'), 'Good for working remotely'],
+    [lifestyles.has('SocialLifestyle') || priorities.has('CafesNearby'), 'Cafés, restaurants and meeting places'],
+    [lifestyles.has('Student'), 'A place to study nearby'],
   ]);
   offer('evChargerDistanceMinutes', 'EV charger', 'fa-charging-station', [
     [p.transportation.includes('Car') && p.carFuelType === 'Electric', 'For your electric car'],
