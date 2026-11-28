@@ -819,11 +819,15 @@
   .navigation-content, .navigation-content.is-open { display: none !important; }
   .mobile-menu {
     position: fixed; inset: 0; z-index: 2000; display: flex; justify-content: center; align-items: flex-start;
-    padding: max(10px, env(safe-area-inset-top)) 10px 10px; overflow-y: auto; overscroll-behavior: contain;
+    /* Safari's visual viewport shrinks when its bottom toolbar is visible. Keep the menu
+       inside that viewport and make the sheet (not the overlay) own the scrolling. */
+    height: 100%; height: 100dvh; box-sizing: border-box;
+    padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+    overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
     background: rgba(20, 15, 40, 0.55); backdrop-filter: blur(6px); animation: mm-fade 0.18s ease;
   }
   .mm-sheet {
-    width: min(100%, 460px); overflow: hidden; border-radius: 26px; background: #f8f6fd;
+    width: min(100%, 460px); flex: 0 0 auto; overflow: visible; border-radius: 26px; background: #f8f6fd;
     box-shadow: 0 24px 60px rgba(20, 12, 50, 0.35); animation: mm-up 0.22s ease; padding-bottom: 16px;
   }
   .mm-head {

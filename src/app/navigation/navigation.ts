@@ -55,8 +55,9 @@ export class Navigation implements OnInit, OnDestroy {
     const behind: Element[] = [];
     const root = host.parentElement;
     if (root) for (const child of Array.from(root.children)) if (child !== host) behind.push(child);
-    const bar = host.querySelector('.navigation');
-    if (bar) behind.push(bar);
+    // Keep the header interactive while the sheet is open: iOS Safari can leave a
+    // fixed-position overlay in a stale hit-test layer after its parent becomes inert.
+    // The modal overlay itself intercepts taps outside the sheet.
     for (const element of behind) (element as HTMLElement).inert = inert;
   }
 
