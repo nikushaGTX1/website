@@ -1794,6 +1794,9 @@ export class AiHomeMatchPageComponent implements OnDestroy {
   persist(): void {
     this.dropStalePriorities();
     this.service.update({ ...this.profile });
+    // Every changed answer is kept for this tab right away: a reload used to bring back the
+    // earlier copy (e.g. a 12-month lease edited on the summary reverted to 6 months).
+    this.service.saveToSession(this.profile);
   }
 
   /**

@@ -1005,3 +1005,39 @@ h1 {
 /* Over the budget (still inside the allowed excess): how it compares, in one line. */
 .mc-budget-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 16px; background: #fff6e0; color: #7a5200; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .mc-budget-note i { flex: none; }
+
+/* "No exact matches": the reasons, most common first. */
+.no-exact-reasons { max-width: 560px; margin: 4px auto 18px; padding: 14px 18px; border-radius: 14px; background: #fff; border: 1px solid #f0dfb0; text-align: left; }
+.no-exact-reasons strong { display: block; margin-bottom: 8px; color: #5c4400; font-size: 14px; }
+.no-exact-reasons ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.no-exact-reasons li { display: flex; gap: 8px; align-items: flex-start; color: #5c4400; font-size: 14px; line-height: 1.45; }
+.no-exact-reasons li i { margin-top: 3px; color: #c58a00; }
+
+/* Section headings under the matches: cheaper homes, alternatives. */
+.results-section-head { display: flex; align-items: center; gap: 14px; text-align: left; margin: 36px 0 14px; padding: 16px 18px; border-radius: 18px; background: #f6f2ff; border: 1px solid #e6dcfb; }
+.results-section-head h2 { margin: 0; color: #1f1533; font-size: 19px; line-height: 1.3; }
+.results-section-head p { margin: 3px 0 0; color: #6f6a7c; font-size: 13.5px; line-height: 1.45; }
+.results-section-head > div { flex: 1; min-width: 0; }
+.results-section-head .rsh-count { flex: none; min-width: 34px; height: 34px; padding: 0 10px; display: grid; place-items: center; border-radius: 999px; background: #fff; color: #451a8f; font-weight: 800; font-size: 14px; border: 1px solid #e0d5f7; }
+.rsh-icon { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #451a8f; color: #fff; font-size: 17px; }
+.results-section-head.cheaper { background: #effaf4; border-color: #cdeedd; }
+.results-section-head.cheaper .rsh-icon { background: #138a55; }
+.results-section-head.cheaper .rsh-count { color: #138a55; border-color: #cdeedd; }
+.results-section-head.alternatives { background: #fdf3f5; border-color: #f4d6dd; }
+.results-section-head.alternatives .rsh-icon { background: #b4233f; }
+.results-section-head.alternatives .rsh-count { color: #b4233f; border-color: #f4d6dd; }
+.alternatives-card { display: flex; align-items: center; gap: 14px; width: 100%; margin: 28px 0 8px; padding: 16px 18px; border: 1.5px dashed #d6c9f3; border-radius: 18px; background: #fff; color: #1f1533; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.alternatives-card .rsh-icon { background: #f1ebfb; color: #451a8f; }
+.alternatives-card .ac-text { flex: 1; display: grid; gap: 2px; }
+.alternatives-card b { font-size: 16px; }
+.alternatives-card small { color: #6f6a7c; font-size: 13px; }
+.alternatives-card > i { color: #451a8f; }
+@media (hover: hover) { .alternatives-card:hover { border-color: #451a8f; background: #faf7ff; } }
+.alternatives-card:focus-visible { outline: 3px solid rgba(69, 26, 143, .3); outline-offset: 2px; }
+.mc-rank[data-kind='cheaper'] i { color: #138a55; }
+.mc-verdict[data-kind='cheaper'] { background: #effaf4; color: #0f6b43; }
+@media (max-width: 560px) {
+  .results-section-head, .alternatives-card { padding: 14px; gap: 11px; }
+  .results-section-head h2 { font-size: 17px; }
+}
+.results .results-section-head h2, .results .results-section-head p, .results .alternatives-card { text-align: left; }

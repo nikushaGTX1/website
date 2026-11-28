@@ -100,6 +100,12 @@
         The homes below match them but still need a detail confirmed.
       </ng-container>
     </p>
+    <div class="no-exact-reasons" *ngIf="!noHomesInArea && noMatchReasons.length">
+      <strong>Why nothing fits exactly</strong>
+      <ul>
+        <li *ngFor="let reason of noMatchReasons"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><span>{{ reason }}</span></li>
+      </ul>
+    </div>
     <div class="no-exact-actions">
       <button type="button" (click)="edit.emit()">Adjust My Preferences</button>
       <button
@@ -125,9 +131,9 @@
           <img [src]="(sources[0]) | photoUrl" [class.placeholder-image]="sources[0] === '/property-placeholder.svg'" [alt]="(result.apartment | listingTitle) + ' photo ' + (i + 1)" [attr.loading]="i ? 'lazy' : null" (error)="onSlideError($event, result, sources)" />
         </div>
       </div>
-      <span class="mc-number" *ngIf="kind !== 'alternative'" [attr.aria-label]="'Match number ' + (matchIndex + 1)" data-no-translate>{{ matchIndex + 1 }}</span>
+      <span class="mc-number" *ngIf="kind !== 'alternative' && kind !== 'cheaper'" [attr.aria-label]="'Match number ' + (matchIndex + 1)" data-no-translate>{{ matchIndex + 1 }}</span>
       <span class="mc-rank" [attr.data-kind]="kind">
-        <i class="fa-solid" [ngClass]="kind === 'exact' ? (matchIndex === 0 ? 'fa-crown' : 'fa-medal') : kind === 'confirm' ? 'fa-circle-question' : 'fa-shuffle'" aria-hidden="true"></i>
+        <i class="fa-solid" [ngClass]="kind === 'exact' ? (matchIndex === 0 ? 'fa-crown' : 'fa-medal') : kind === 'confirm' ? 'fa-circle-question' : kind === 'cheaper' ? 'fa-tags' : 'fa-shuffle'" aria-hidden="true"></i>
         <span>{{ cardLabel(kind, matchIndex) }}</span>
       </span>
       <ng-container *ngIf="gallery(result).length > 1">
@@ -139,7 +145,7 @@
     </div>
 
     <div class="mc-verdict" [attr.data-kind]="kind">
-      <i class="fa-solid" [ngClass]="kind === 'exact' ? 'fa-circle-check' : kind === 'confirm' ? 'fa-circle-info' : 'fa-triangle-exclamation'" aria-hidden="true"></i>
+      <i class="fa-solid" [ngClass]="kind === 'exact' ? 'fa-circle-check' : kind === 'confirm' ? 'fa-circle-info' : kind === 'cheaper' ? 'fa-tags' : 'fa-triangle-exclamation'" aria-hidden="true"></i>
       <span>{{ cardHeadline(kind, matchIndex) }}</span>
     </div>
     <p class="mc-budget-note" *ngIf="budgetNote(result) as note" role="note">
@@ -218,16 +224,41 @@
   <ng-container *ngFor="let result of rankedMatches; let i = index">
     <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: result.requirement?.status ?? 'exact' }"></ng-container>
   </ng-container>
-  <div class="alternatives-toggle" *ngIf="rankedMatches.length && alternativeMatches.length && !showAlternatives">
-    <button type="button" (click)="showAlternatives = true">
-      Show alternatives ({{ alternativeMatches.length }})
-    </button>
-  </div>
+  <ng-container *ngIf="cheaperMatches.length">
+    <header class="results-section-head cheaper">
+      <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-tags"></i></span>
+      <div>
+        <h2>Cheaper homes that fit your priorities</h2>
+        <p>Below your minimum budget<ng-container *ngIf="minimumBudgetLabel"> of <span data-no-translate>{{ minimumBudgetLabel }}</span></ng-container>, most expensive first.</p>
+      </div>
+      <span class="rsh-count" data-no-translate>{{ cheaperMatches.length }}</span>
+    </header>
+    <ng-container *ngFor="let result of cheaperMatches; let i = index">
+      <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: 'cheaper' }"></ng-container>
+    </ng-container>
+  </ng-container>
+  <button
+    type="button"
+    class="alternatives-card"
+    *ngIf="(rankedMatches.length || cheaperMatches.length) && alternativeMatches.length && !showAlternatives"
+    (click)="showAlternatives = true"
+  >
+    <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-shuffle"></i></span>
+    <span class="ac-text">
+      <b>Show alternatives ({{ alternativeMatches.length }})</b>
+      <small>Homes that miss one of your requirements</small>
+    </span>
+    <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+  </button>
   <ng-container *ngIf="showAlternatives && alternativeMatches.length">
-    <h2 class="results-group alternatives">
-      Alternatives
-      <small>These homes do not meet all of your requirements.</small>
-    </h2>
+    <header class="results-section-head alternatives">
+      <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-shuffle"></i></span>
+      <div>
+        <h2>Alternatives</h2>
+        <p>These homes do not meet all of your requirements.</p>
+      </div>
+      <span class="rsh-count" data-no-translate>{{ alternativeMatches.length }}</span>
+    </header>
     <ng-container *ngFor="let result of alternativeMatches; let i = index">
       <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: 'alternative' }"></ng-container>
     </ng-container>

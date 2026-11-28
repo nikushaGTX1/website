@@ -25,6 +25,9 @@ import {
   evaluateMandatoryRequirements,
   petListLabel,
   compareMatchOrder,
+  compareCheaperFits,
+  isCheaperFit,
+  formatBudgetAmount,
   selectedPets,
 } from '../services/mandatory-requirements';
 import { CurrencyService } from '../../services/currency.service';
@@ -232,6 +235,52 @@ export class HomeMatchResultsComponent implements OnChanges {
   get confirmMatches(): HomeMatchResult[] {
     return this.byStatus('confirm');
   }
+  /**
+   * "No exact matches": why, counted over the homes that were found. One line per reason, the
+   * most common first, e.g. "9 homes require a 12-month lease, you chose 6 months".
+   */
+  get noMatchReasons(): string[] {
+    const counts = new Map<string, number>();
+    const add = (reason: string) => counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    const stay: Record<string, string> = {
+      ThreeToFiveMonths: '3–5 months',
+      SixMonths: '6 months',
+      TwelveMonths: '12 months',
+      MoreThanTwelveMonths: 'more than 12 months',
+    };
+    const chosenStay = stay[this.profile.rentalDuration || ''];
+    const minimum = Number(this.profile.budgetMin) > 0 ? formatBudgetAmount(Number(this.profile.budgetMin), this.profile.currency) : '';
+    for (const result of this.matches) {
+      if (result.requirement?.status !== 'alternative') continue;
+      const seen = new Set<string>();
+      for (const note of result.requirement.mismatches ?? []) {
+        let reason: string;
+        const lease = /minimum (\d+)-month stay/.exec(note);
+        if (lease) reason = `require a ${lease[1]}-month lease${chosenStay ? `, you chose ${chosenStay}` : ''}`;
+        else if (note.startsWith('Location')) reason = 'are in other neighbourhoods';
+        else if (note.includes('below your minimum') && note.startsWith('Budget')) reason = `cost less than your minimum budget${minimum ? ` of ${minimum}` : ''}`;
+        else if (note.startsWith('Budget')) reason = 'cost more than your budget allows';
+        else if (note.startsWith('Bedrooms')) reason = 'have a different number of bedrooms';
+        else if (note.startsWith('Pets')) reason = 'do not allow your pet';
+        else if (note.startsWith('Property type')) reason = 'are a different type of property';
+        else if (note.includes('area is')) reason = 'have a different size';
+        else if (note.includes('condition')) reason = 'are in a different condition';
+        else if (note.includes('building type')) reason = 'are in a different type of building';
+        else if (note.includes('residents')) reason = 'do not allow enough residents';
+        else if (note.includes('another city')) reason = 'are in another city';
+        else continue;
+        if (!seen.has(reason)) {
+          seen.add(reason);
+          add(reason);
+        }
+      }
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([reason, count]) => `${count} ${count === 1 ? 'home' : 'homes'} ${count === 1 ? reason.replace(/^are /, 'is ').replace(/^have /, 'has ').replace(/^cost /, 'costs ').replace(/^require /, 'requires ').replace(/^do not /, 'does not ') : reason}`);
+  }
+
   /** An area was chosen and not one home in it fits: the empty state says so plainly. */
   get noHomesInArea(): boolean {
     const areaChosen = !this.profile.locationFlexible && (this.profile.districts.length > 0 || !!this.profile.selectedMapArea);
@@ -239,8 +288,20 @@ export class HomeMatchResultsComponent implements OnChanges {
     return this.matches.every((result) => result.requirement?.mismatches?.some((note) => note.startsWith('Location')));
   }
 
+  /** Alternatives that only miss the minimum budget and fit the priorities: shown on their own. */
+  get cheaperMatches(): HomeMatchResult[] {
+    return this.matches
+      .filter((result) => isCheaperFit(result.requirement, result.satisfiedPriorityCount, this.profile))
+      .sort(compareCheaperFits);
+  }
+
   get alternativeMatches(): HomeMatchResult[] {
-    return this.byStatus('alternative');
+    return this.byStatus('alternative').filter((result) => !isCheaperFit(result.requirement, result.satisfiedPriorityCount, this.profile));
+  }
+
+  /** "$2,000" for the cheaper-homes heading. */
+  get minimumBudgetLabel(): string {
+    return Number(this.profile.budgetMin) > 0 ? formatBudgetAmount(Number(this.profile.budgetMin), this.profile.currency) : '';
   }
   /** Same eligible set as Discover, ordered by preference fit inside each pet-policy group. */
   get rankedMatches(): HomeMatchResult[] {
@@ -404,13 +465,15 @@ export class HomeMatchResultsComponent implements OnChanges {
     image.src = '/property-placeholder.svg';
   }
 
-  cardLabel(kind: 'exact' | 'confirm' | 'alternative', index: number): string {
+  cardLabel(kind: 'exact' | 'confirm' | 'alternative' | 'cheaper', index: number): string {
+    if (kind === 'cheaper') return 'Below your budget';
     if (kind === 'confirm') return 'Needs confirmation';
     if (kind === 'alternative') return 'Alternative';
     return this.rankLabel(index);
   }
 
-  cardHeadline(kind: 'exact' | 'confirm' | 'alternative', index: number): string {
+  cardHeadline(kind: 'exact' | 'confirm' | 'alternative' | 'cheaper', index: number): string {
+    if (kind === 'cheaper') return 'Cheaper than your minimum budget, and it fits your priorities';
     if (kind === 'confirm') return 'Possible match. Please confirm the details below.';
     if (kind === 'alternative') return 'Does not meet all of your requirements';
     return this.rankHeadline(index);

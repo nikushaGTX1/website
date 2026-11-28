@@ -15,7 +15,7 @@ import { EMPTY_HOME_MATCH_PROFILE, HomeMatchProfile } from '../ai-home-match/mod
 import { HomeMatchResult } from '../ai-home-match/models/home-match-result';
 import { HomeMatchService } from '../ai-home-match/services/home-match.service';
 import { answerLabel, answerList, bedroomsLabel } from '../ai-home-match/services/answer-labels';
-import { compareMatchOrder, evaluateMandatoryRequirements, selectedPets } from '../ai-home-match/services/mandatory-requirements';
+import { compareCheaperFits, compareMatchOrder, evaluateMandatoryRequirements, isCheaperFit, selectedPets } from '../ai-home-match/services/mandatory-requirements';
 import { hasPrivateParking, rankedPriorities } from '../ai-home-match/services/priority-scoring';
 import type { HomeMatchApartment } from '../ai-home-match/models/home-match-result';
 import { ApartmentService } from '../services/apartment.service';
@@ -262,23 +262,28 @@ export class Discover implements OnInit, OnDestroy {
     view.matches = results
       .map((result) => ({
         result,
-        ...(({ status, confirmations }) => ({
-          status,
-          petsUnconfirmed: confirmations.some((note) => note.startsWith("Pets:")),
-          availableFrom: confirmations.find((note) => note.startsWith('Available from '))?.slice('Available from '.length),
+        ...((requirement) => ({
+          status: requirement.status,
+          // "Cheaper homes that fit your priorities", as on the Velven Match results page.
+          cheaper: isCheaperFit(requirement, result.satisfiedPriorityCount, profile),
+          petsUnconfirmed: requirement.confirmations.some((note) => note.startsWith("Pets:")),
+          availableFrom: requirement.confirmations.find((note) => note.startsWith('Available from '))?.slice('Available from '.length),
         }))(
           evaluateMandatoryRequirements(result.apartment, profile, this.currency.rates),
         ),
       }))
-      // Keep plausible matches, but only label fully confirmed homes as exact.
-      .filter(({ status }) => status !== 'alternative')
+      // The same homes as Velven Match shows: its matches, then the cheaper homes that fit the
+      // priorities. Other alternatives stay out.
+      .filter(({ status, cheaper }) => status !== 'alternative' || cheaper)
       // Same order as the Velven Match results page; "Best match" sorting keeps it.
-      .sort((a, b) => compareMatchOrder(
-        { status: a.status, apartment: a.result.apartment, score: a.result.rankingScore ?? a.result.matchScore ?? 0 },
-        { status: b.status, apartment: b.result.apartment, score: b.result.rankingScore ?? b.result.matchScore ?? 0 },
-        profile,
-      ))
-      .map(({ result, petsUnconfirmed, availableFrom }, order): DiscoverItem | null => {
+      .sort((a, b) => Number(a.cheaper) - Number(b.cheaper) || (a.cheaper
+        ? compareCheaperFits(a.result, b.result)
+        : compareMatchOrder(
+            { status: a.status, apartment: a.result.apartment, score: a.result.rankingScore ?? a.result.matchScore ?? 0 },
+            { status: b.status, apartment: b.result.apartment, score: b.result.rankingScore ?? b.result.matchScore ?? 0 },
+            profile,
+          )))
+      .map(({ result, petsUnconfirmed, availableFrom, cheaper }, order): DiscoverItem | null => {
         const apartment = this.catalogue.get(result.apartment.id) ?? (result.apartment as unknown as Apartment);
         if (!apartment) return null;
         const record = newIds.get(result.apartment.id);
@@ -294,7 +299,9 @@ export class Discover implements OnInit, OnDestroy {
           matchedAt: record?.matchedAt,
           // Same "Why it fits" as the property page: pets, then ranked priorities, then lifestyle.
           reasons: explainHomeMatch(result.apartment, profile).slice(0, 3),
-          budgetNote: (result.budgetExcessUsd ?? 0) > 0
+          budgetNote: cheaper
+            ? 'Cheaper than your minimum budget, and it fits your priorities.'
+            : (result.budgetExcessUsd ?? 0) > 0
             ? `Matches ${result.satisfiedPriorityCount ?? 0} of your ${rankedPriorities(profile).length} priorities, but exceeds your budget by ${(result.budgetExcessUsd ?? 0).toLocaleString('en-US')}.`
             : '',
         };
