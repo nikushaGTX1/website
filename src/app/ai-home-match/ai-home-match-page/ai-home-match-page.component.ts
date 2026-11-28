@@ -2,7 +2,6 @@ import { ChangeDetectorRef, Component, ElementRef, HostBinding, OnDestroy, ViewC
 import { CurrencyService } from '../../services/currency.service';
 import { OfficeMapPickerComponent } from '../office-map-picker/office-map-picker.component';
 import { UNIVERSITY_CHOICES, UniversityChoice, searchUniversities, universityName } from '../../utils/universities';
-import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
 import { lockPageScroll, unlockPageScroll } from '../../utils/page-scroll-lock';
 import {
   FormControl,
@@ -1312,37 +1311,15 @@ export class AiHomeMatchPageComponent implements OnDestroy {
     this.universityLocating = choice.id;
     this.universityError = '';
     this.cdr.markForCheck();
-    const point = await this.locateUniversity(choice);
+    // Each university has its checked campus point; no map lookup is needed.
+    const point = { lat: choice.lat, lng: choice.lng };
     this.universityLocating = '';
-    if (!point) {
-      this.universityError = 'We could not find this university on the map. Please try again.';
-      this.cdr.markForCheck();
-      return;
-    }
     this.profile.studentUniversityMode = 'NearUniversity';
     this.profile.studentUniversityId = choice.id;
     this.profile.studentUniversityLatitude = point.lat;
     this.profile.studentUniversityLongitude = point.lng;
     this.persist();
     this.closeStudentDialog();
-  }
-
-  private async locateUniversity(choice: UniversityChoice): Promise<{ lat: number; lng: number } | null> {
-    const apiKey = document.querySelector<HTMLMetaElement>('meta[name="google-maps-api-key"]')?.content.trim();
-    if (!apiKey) return null;
-    try {
-      setOptions({ key: apiKey, v: 'weekly' });
-      const { Geocoder } = (await importLibrary('geocoding')) as google.maps.GeocodingLibrary;
-      const { results } = await new Geocoder().geocode({
-        address: choice.en.replace(/\s*\([^)]*\)/, '') + ', Tbilisi, Georgia',
-        region: 'ge',
-        bounds: { north: 41.85, south: 41.6, east: 45.0, west: 44.65 },
-      });
-      const location = results[0]?.geometry.location;
-      return location ? { lat: location.lat(), lng: location.lng() } : null;
-    } catch {
-      return null;
-    }
   }
 
   private clearStudentChoice(): void {

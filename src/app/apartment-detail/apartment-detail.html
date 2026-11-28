@@ -191,6 +191,7 @@
             <div class="vp-map">
               <app-google-property-map
                 [address]="address"
+                [city]="apartment.city"
                 [apartmentTitle]="title"
                 [latitude]="apartment.propertyLatitude ?? apartment.latitude"
                 [longitude]="apartment.propertyLongitude ?? apartment.longitude"

@@ -1120,103 +1120,29 @@ export class AdminPanel implements OnInit, OnDestroy {
   nearbyRefreshProgress = '';
 
   /**
-   * Re-measures every listing's nearby walking times in this browser (the site's
-   * Google key) and saves only times that got shorter. The server's own Google
-   * key cannot call Places/Routes, so this runs client-side.
+   * Asks the server to re-measure walking routes (Google Routes) for every listing without
+   * complete ones: never measured, failed, partial or interrupted. The browser makes no
+   * Google requests; the server works through the listings one at a time.
    */
-  async refreshGymDistances(): Promise<void> {
+  refreshGymDistances(): void {
     if (!this.canOperateDashboard || this.actionId) return;
     this.actionId = 'gym-distances';
     this.errorMessage = '';
     this.successMessage = '';
-    const keys: NearbyTimeKey[] = [
-      'metroDistanceMinutes',
-      'gymDistanceMinutes',
-      'parkDistanceMinutes',
-      'schoolDistanceMinutes',
-      'kindergartenDistanceMinutes',
-      'universityDistanceMinutes',
-      'groceryDistanceMinutes',
-      'pharmacyDistanceMinutes',
-      'cafeDistanceMinutes',
-      'evChargerDistanceMinutes',
-      'petStoreDistanceMinutes',
-      'veterinaryDistanceMinutes',
-    ];
-    const listings = [...this.apartments, ...this.pendingApartments.map((item) => item.apartment)];
-    let improved = 0;
-    let failed = 0;
-    let skipped = 0;
-    try {
-      for (const [index, apartment] of listings.entries()) {
-        this.nearbyRefreshProgress = `${index + 1} / ${listings.length}`;
+    this.apartmentService.recalculateMissingWalkingRoutes().subscribe({
+      next: ({ queued }) => {
+        this.successMessage = queued
+          ? `Walking routes queued for ${queued} listing(s). The server measures them one by one.`
+          : 'Every listing already has its walking routes.';
+        this.actionId = '';
         this.cdr.detectChanges();
-        const lat = apartment.propertyLatitude ?? apartment.latitude;
-        const lng = apartment.propertyLongitude ?? apartment.longitude;
-        const pin = lat != null && lng != null ? { lat: Number(lat), lng: Number(lng) } : null;
-        if (!pin && !apartment.address) continue;
-        // Each listing costs ~25 Places/Directions calls. Re-measure a listing at most once
-        // every 30 days; nearby shops and parks rarely change faster than that.
-        const savedNearby = splitNearbyPlaceNames(apartment.nearbyPlaceNames);
-        const checkedAt = Date.parse(savedNearby.names[NEARBY_CHECKED_KEY] || '');
-        // Houses show drive times; one checked before those were measured is not skipped.
-        const house = isHouseListing(apartment);
-        const houseMissingDrives =
-          house && keys.some((key) => apartment[key as keyof Apartment] != null && savedNearby.driveMinutes[key] == null);
-        if (Number.isFinite(checkedAt) && Date.now() - checkedAt < NEARBY_RECHECK_MS && !houseMissingDrives) {
-          skipped++;
-          continue;
-        }
-        try {
-          const times = await this.nearbyTimes.getWalkingTimes(apartment.address || '', pin, { driveAll: house });
-          const changes: Partial<Record<NearbyTimeKey, number>> & { nearbyPlaceNames?: string } =
-            {};
-          const saved = splitNearbyPlaceNames(apartment.nearbyPlaceNames);
-          const names: Record<string, string> = saved.names;
-          names[NEARBY_CHECKED_KEY] = new Date().toISOString().slice(0, 10);
-          const driving: Record<string, number | undefined> = saved.driveMinutes;
-          let drivingChanged = false;
-          for (const key of keys) {
-            const next = times[key];
-            const current = apartment[key as keyof Apartment] as number | undefined | null;
-            // A saved "university" that is not on the approved list (e.g. a training centre) is replaced.
-            const unlistedUniversity =
-              key === 'universityDistanceMinutes' && !isListedUniversity(names[key]);
-            if (next != null && (current == null || next < current || unlistedUniversity)) {
-              changes[key] = next;
-              const name = times.placeNames?.[key];
-              if (name) names[key] = name;
-            }
-            // Drive times (out-of-town homes) are refreshed whenever Google returns one.
-            const drive = times.drivingMinutes?.[key];
-            if (drive != null && drive !== driving[key]) {
-              driving[key] = drive;
-              drivingChanged = true;
-              const name = times.placeNames?.[key];
-              if (name && !names[key]) names[key] = name;
-            }
-          }
-          const improvedTimes = Object.keys(changes).length > 0 || drivingChanged;
-          // Always saved, even without better times, so the 30-day check date is stored.
-          const encodedNames = encodeNearbyPlaceNames(names, driving);
-          if (encodedNames) changes.nearbyPlaceNames = encodedNames;
-          await firstValueFrom(this.apartmentService.updateApartment(apartment.id, changes));
-          Object.assign(apartment, changes);
-          if (improvedTimes) improved++;
-        } catch (error) {
-          console.error('Nearby refresh failed for apartment', apartment.id, error);
-          failed++;
-        }
-      }
-      this.successMessage =
-        `Nearby walking/drive times improved for ${improved} listing(s).` +
-        (failed ? ` ${failed} could not be saved.` : '') +
-        (skipped ? ` ${skipped} checked in the last 30 days were skipped.` : '');
-    } finally {
-      this.actionId = '';
-      this.nearbyRefreshProgress = '';
-      this.cdr.detectChanges();
-    }
+      },
+      error: () => {
+        this.errorMessage = 'Could not start the walking-route recalculation.';
+        this.actionId = '';
+        this.cdr.detectChanges();
+      },
+    });
   }
 
   refreshEvChargers(): void {

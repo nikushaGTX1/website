@@ -201,6 +201,7 @@
         </div>
         <app-google-property-map
           [address]="mapAddress(result)"
+          [city]="result.apartment.city"
           [apartmentTitle]="result.apartment.title"
           [latitude]="latitude(result)"
           [longitude]="longitude(result)"

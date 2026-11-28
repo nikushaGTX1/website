@@ -94,11 +94,12 @@ test('explanations: priorities say why they matter, metro is included, a distric
   assert.ok(reasons.some((item) => item.title === 'Metro'));
   assert.ok(!reasons.some((item) => /place you chose/.test(item.title)));
 
+  // A pinned place has no saved walking route: Velven Match does not guess from a straight line.
   const pinned = explainHomeMatch(
     home(1, { propertyLatitude: 41.7151, propertyLongitude: 44.7271 }),
     { ...persona, topPriorities: ['SelectedLocationNearby'], proximityTarget: 'your office', proximityLatitude: 41.7175, proximityLongitude: 44.7300 },
   );
-  assert.match(pinned[0].title, /^\d+ min walk to your office$/);
+  assert.ok(!pinned.some((item) => /min walk to your office/.test(item.title)));
 });
 
 test('street parking is not "Parking for your car"', () => {
@@ -125,46 +126,42 @@ test('a listing in another named area ("ლისი") is not shown for a Vake-o
   assert.notEqual(evaluateMandatoryRequirements(home(1, { district: 'ვაკე' }), persona, rates).status, 'alternative');
 });
 
-test('student near their own university: closer to that university ranks higher; "does not matter" uses the metro', async () => {
-  const { scorePriority } = await import('./priority-scoring');
+test('student near their own university: only the saved walk to that university counts; metro flexibility uses the metro', async () => {
+  const { scorePriority, universityDistancePoints } = await import('./priority-scoring');
   const student: HomeMatchProfile = {
     ...persona, lifestyles: ['Student'], topPriorities: ['UniversityNearby'], transportation: ['Metro'],
     studentUniversityMode: 'NearUniversity', studentUniversityId: 'iliauni',
-    studentUniversityLatitude: 41.7245, studentUniversityLongitude: 44.7453,
   };
-  const near = home(1, { propertyLatitude: 41.7250, propertyLongitude: 44.7460 });
-  const far = home(2, { propertyLatitude: 41.7900, propertyLongitude: 44.8100 });
+  // Saved by the server (Google Routes) at upload: 4 min to Ilia, 40 min to GTU.
+  const near = home(1, { destinationWalkingMinutes: JSON.stringify({ 'university:iliauni': 4, 'university:gtu': 40 }) });
+  const far = home(2, { destinationWalkingMinutes: JSON.stringify({ 'university:iliauni': 38, 'university:gtu': 3 }) });
+  const notMeasured = home(3, { universityDistanceMinutes: 2 });
   assert.ok(scorePriority('UniversityNearby', near, student) > scorePriority('UniversityNearby', far, student));
+  assert.equal(scorePriority('UniversityNearby', notMeasured, student), 0); // not available, not guessed
   const nearScore = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, student).rankingScore ?? 0;
   const farScore = applyPriorityScoring({ apartment: far, matchScore: 60 } as HomeMatchResult, student).rankingScore ?? 0;
   assert.ok(nearScore > farScore);
   const reasons = explainHomeMatch(near, student);
   assert.ok(reasons.some((item) => item.title === 'Your university'));
-  // Far from the chosen university but next to another one: that other university is not offered.
-  const nextToOther = home(5, {
-    propertyLatitude: 41.7900, propertyLongitude: 44.8100, universityDistanceMinutes: 3,
-    nearbyPlaceNames: JSON.stringify({ universityDistanceMinutes: 'Georgian Technical University' }),
-  });
-  const otherReasons = explainHomeMatch(nextToOther, { ...student, lifestyles: ['Student'] });
+  // Next to another university (GTU, 3 min) but far from the chosen one: no university card.
+  const otherReasons = explainHomeMatch(far, student);
   assert.ok(!otherReasons.some((item) => item.title === 'University' || item.title === 'Your university'));
 
   // Own weights: 0-5 min 5 points, 6-10 min 4, 11-15 min 3; x10 as 1st priority, x8 as 2nd.
-  const { universityDistancePoints } = await import('./priority-scoring');
   assert.deepEqual([4, 8, 14, 20].map((m) => universityDistancePoints(m)), [5, 4, 3, 0]);
   const first = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, student).priorityBreakdown?.[0];
   assert.equal(first?.multiplier, 10);
   assert.equal(first?.weightedPoints, 50);
   const second = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, { ...student, topPriorities: ['QuietStreet', 'UniversityNearby'] }).priorityBreakdown?.[1];
   assert.equal(second?.multiplier, 8);
-  // Choosing Student alone (university not ranked) adds no university points.
   const unranked = { ...student, topPriorities: ['QuietStreet'] };
   assert.equal(
     applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, unranked).rankingScore,
     applyPriorityScoring({ apartment: far, matchScore: 60 } as HomeMatchResult, unranked).rankingScore,
   );
 
-  const noPreference: HomeMatchProfile = { ...student, studentUniversityMode: 'NearMetro', topPriorities: ['MetroNearby'] };
-  const byMetro = applyPriorityScoring({ apartment: home(3, { metroDistanceMinutes: 4 }), matchScore: 60 } as HomeMatchResult, noPreference).rankingScore ?? 0;
-  const noMetro = applyPriorityScoring({ apartment: home(4, { metroDistanceMinutes: 40 }), matchScore: 60 } as HomeMatchResult, noPreference).rankingScore ?? 0;
+  const metro: HomeMatchProfile = { ...student, studentUniversityMode: 'NearMetro', topPriorities: ['MetroNearby'] };
+  const byMetro = applyPriorityScoring({ apartment: home(3, { metroDistanceMinutes: 4 }), matchScore: 60 } as HomeMatchResult, metro).rankingScore ?? 0;
+  const noMetro = applyPriorityScoring({ apartment: home(4, { metroDistanceMinutes: 40 }), matchScore: 60 } as HomeMatchResult, metro).rankingScore ?? 0;
   assert.ok(byMetro > noMetro);
 });

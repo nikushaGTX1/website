@@ -58,7 +58,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { lockPageScroll, unlockPageScroll } from '../utils/page-scroll-lock';
 import { nearbyDriveMinutes } from '../utils/nearby-places';
 import { isListedUniversity, UNIVERSITY_CHOICES, universityName } from '../utils/universities';
-import { walkingMinutesTo } from '../ai-home-match/services/priority-scoring';
+import { chosenUniversityMinutes } from '../ai-home-match/services/priority-scoring';
 import { NgIf, NgClass, NgFor, SlicePipe, DecimalPipe } from '@angular/common';
 import { PhotoCarouselComponent } from '../shared/photo-carousel/photo-carousel.component';
 import { FormsModule } from '@angular/forms';
@@ -1721,7 +1721,7 @@ export class ApartmentDetail implements OnInit, OnDestroy {
     if (!this.homeMatch.profile.propertyGoal) this.homeMatch.restoreFromSession();
     const profile = this.homeMatch.profile;
     if (!profile.lifestyles?.includes('Student') || profile.studentUniversityMode !== 'NearUniversity') return [];
-    const minutes = walkingMinutesTo(apartment as never, profile.studentUniversityLatitude, profile.studentUniversityLongitude);
+    const minutes = chosenUniversityMinutes(apartment as never, profile);
     if (minutes === undefined || minutes > 60) return [];
     return [{ key: 'chosenUniversityMinutes', label: 'Your university', icon: 'fa-graduation-cap', minutes: Math.max(1, Math.round(minutes)) }];
   }

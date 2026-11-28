@@ -102,8 +102,6 @@ export function hasPrivateParking(apartment: HomeMatchApartment): boolean {
   return !!apartment.hasParking || parkingScore(apartment) >= 3;
 }
 
-const CITY_CENTER = { lat: 41.6938, lng: 44.8015 };
-
 function hasTag(apartment: HomeMatchApartment, tag: string): boolean {
   // Escape the label and keep \s as a regex class: in a template string "\s" collapses to "s".
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -125,16 +123,19 @@ export function everydayServicesMinutes(apartment: HomeMatchApartment): number |
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
 }
 
-export function walkingMinutesTo(apartment: HomeMatchApartment, lat?: number | null, lng?: number | null): number | undefined {
-  const aLat = apartment.propertyLatitude ?? apartment.latitude;
-  const aLng = apartment.propertyLongitude ?? apartment.longitude;
-  if (lat == null || lng == null || aLat == null || aLng == null) return undefined;
-  const rad = (deg: number): number => (deg * Math.PI) / 180;
-  const h =
-    Math.sin(rad(lat - aLat) / 2) ** 2 +
-    Math.cos(rad(aLat)) * Math.cos(rad(lat)) * Math.sin(rad(lng - aLng) / 2) ** 2;
-  const km = 2 * 6371 * Math.asin(Math.sqrt(h));
-  return km * 12; // ~5 km/h walking pace
+/**
+ * Saved walking minutes to a fixed destination ("university:iliauni", "city_center"), measured
+ * by the server with Google Routes when the listing was uploaded. Velven Match never calls
+ * Google and never estimates from a straight line: undefined means "not available".
+ */
+export function savedDestinationMinutes(apartment: HomeMatchApartment, key: string): number | undefined {
+  try {
+    const saved = JSON.parse(apartment.destinationWalkingMinutes || 'null') as Record<string, unknown> | null;
+    const minutes = saved?.[key];
+    return typeof minutes === 'number' && minutes >= 0 ? minutes : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function yes(value: boolean | undefined | null): number {
@@ -150,8 +151,9 @@ function nearby(apartment: HomeMatchApartment, tags: string[], ...fields: Array<
 
 /** Walking minutes to the student's chosen university; undefined when none was chosen. */
 export function chosenUniversityMinutes(apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
-  if (profile.studentUniversityMode !== 'NearUniversity') return undefined;
-  return walkingMinutesTo(apartment, profile.studentUniversityLatitude, profile.studentUniversityLongitude);
+  if (profile.studentUniversityMode !== 'NearUniversity' || !profile.studentUniversityId) return undefined;
+  // The saved Google walking route to that campus; undefined when it was not measured.
+  return savedDestinationMinutes(apartment, 'university:' + profile.studentUniversityId);
 }
 
 export function scorePriority(priority: string, apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
@@ -212,25 +214,16 @@ export function scorePriority(priority: string, apartment: HomeMatchApartment, p
       return yes(hasTag(apartment, 'Company lease available'));
     case 'CityCenterNearby':
     case 'EntertainmentNearby':
-      return walkingDistanceScore(walkingMinutesTo(apartment, CITY_CENTER.lat, CITY_CENTER.lng));
+      return walkingDistanceScore(savedDestinationMinutes(apartment, 'city_center'));
     case 'SelectedLocationNearby':
-    case 'OfficeNearby': {
-      const minutes = walkingMinutesTo(apartment, profile.proximityLatitude, profile.proximityLongitude);
-      if (minutes !== undefined) return walkingDistanceScore(minutes);
-      // No pinned place: no points. Being in the chosen district is already a hard filter and
-      // must not count again as "near the place you chose".
+    case 'OfficeNearby':
+      // A place the client pinned has no saved walking route (only listing-upload routes are
+      // measured): not available, so no points and no straight-line guess.
       return 0;
-    }
   }
   const field = DISTANCE_FIELDS[priority];
   const value = field ? apartment[field] : undefined;
   return walkingDistanceScore(typeof value === 'number' ? value : undefined);
-}
-
-/** Straight-line km from the home to the client's office, when both points are known. */
-export function officeDistanceKm(apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
-  const minutes = walkingMinutesTo(apartment, profile.officeLatitude, profile.officeLongitude);
-  return minutes === undefined ? undefined : minutes / 12;
 }
 
 /** Same bands as the API: the closer to the office, the higher. */
@@ -243,10 +236,8 @@ function businessScore(apartment: HomeMatchApartment, profile: HomeMatchProfile,
     // Same rule as "I work from home"; not counted twice when both are chosen.
     return !lifestyles.has('RemoteWorker') && hasWorkspace(apartment, profile) ? 6 : 0;
   }
-  if (profile.businessMode === 'NearOffice') {
-    const km = officeDistanceKm(apartment, profile);
-    return km === undefined ? 0 : officeDistancePoints(km);
-  }
+  // Near my office: no saved walking route to a client's own office, so no points (not a guess).
+  if (profile.businessMode === 'NearOffice') return 0;
   return (apartment.metroDistanceMinutes ?? 99) <= 10 || parkingScore(apartment) >= 3 ? 5 : 0;
 }
 

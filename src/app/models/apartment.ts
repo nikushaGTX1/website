@@ -77,6 +77,8 @@ export interface Apartment {
   veterinaryDistanceMinutes?: number;
   /** JSON: nearest place name per minutes field, e.g. {"groceryDistanceMinutes":"Carrefour"}. */
   nearbyPlaceNames?: string;
+  /** Saved walking minutes to fixed destinations (API): {"university:iliauni":31,"city_center":22}. */
+  destinationWalkingMinutes?: string | null;
   imageUrl?: string;
   imageUrls?: string[];
   images?: ApartmentImage[];
@@ -177,6 +179,8 @@ export interface CreateApartment {
   veterinaryDistanceMinutes?: number;
   /** JSON: nearest place name per minutes field, e.g. {"groceryDistanceMinutes":"Carrefour"}. */
   nearbyPlaceNames?: string;
+  /** Saved walking minutes to fixed destinations (API): {"university:iliauni":31,"city_center":22}. */
+  destinationWalkingMinutes?: string | null;
   imageUrl?: string;
   imageUrls?: string[];
   imageFile?: File;

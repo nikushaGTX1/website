@@ -9,7 +9,7 @@ import {
   type BudgetRates,
   type RequirementEvaluation,
 } from './mandatory-requirements';
-import { chosenUniversityMinutes, hasPrivateParking, scorePriority, hasWorkspace, officeDistanceKm, officeDistancePoints } from './priority-scoring';
+import { chosenUniversityMinutes, hasPrivateParking, scorePriority, hasWorkspace } from './priority-scoring';
 import { parseParkingCost } from '../../utils/parking-cost';
 
 /** "Included in the price", "Extra $100" or "Paid parking"; '' when the listing does not say. */
@@ -134,29 +134,16 @@ export function explainHomeMatch(
       case 'SupermarketNearby': push(near('groceryDistanceMinutes', 'Supermarket', 'For everyday shopping on foot', 'fa-basket-shopping')); break;
       case 'PharmacyNearby':
       case 'ClinicNearby': push(near('pharmacyDistanceMinutes', 'Pharmacy', 'For everyday health needs', 'fa-prescription-bottle-medical')); break;
-      case 'OfficeNearby': {
-        const km = officeDistanceKm(apartment, p);
-        if (km !== undefined && officeDistancePoints(km) > 0) push({ title: 'Close to your office', reason: 'A short trip to work', icon: 'fa-building', meta: `${km.toFixed(1)} km` });
+      case 'OfficeNearby':
+        // No saved walking route to the client's office: nothing to claim.
         break;
-      }
       case 'CityCenterNearby':
       case 'EntertainmentNearby':
         if (scorePriority(code, apartment, p) >= 2) push({ title: 'Close to the city centre', reason: 'Restaurants and evenings out nearby', icon: 'fa-city' });
         break;
-      case 'SelectedLocationNearby': {
-        // Only for a specific place the client pinned (work, school...), never for a district,
-        // and always with the walking time so it can be checked.
-        const minutes = walkingMinutesToPlace(apartment, p);
-        if (minutes !== undefined && minutes <= 30) {
-          const place = (p.proximityTarget || p.proximityAddress || '').trim();
-          push({
-            title: place ? `${minutes} min walk to ${place}` : `${minutes} min walk to the place you chose`,
-            reason: 'The place you marked on the map',
-            icon: 'fa-location-crosshairs',
-          });
-        }
+      case 'SelectedLocationNearby':
+        // A pinned place has no saved walking route (Velven Match reads saved routes only).
         break;
-      }
       default:
         if (features[code] && scorePriority(code, apartment, p) > 0) push({ title: features[code][0], reason: top, icon: features[code][1] });
     }
@@ -180,10 +167,7 @@ export function explainHomeMatch(
     push(near('cafeDistanceMinutes', 'Café', 'Good for working remotely', 'fa-mug-hot'));
   }
   if (lifestyles.has('BusinessProfessional')) {
-    if (p.businessMode === 'NearOffice') {
-      const km = officeDistanceKm(apartment, p);
-      if (km !== undefined && officeDistancePoints(km) > 0) push({ title: 'Close to your office', reason: 'Matches your work routine', icon: 'fa-building', meta: `${km.toFixed(1)} km` });
-    } else if (p.businessMode === 'HomeBusiness') {
+    if (p.businessMode === 'HomeBusiness') {
       push(workspace('Room for your business', 'fa-house-laptop'));
     }
     push(near('metroDistanceMinutes', 'Metro', 'Handy for meetings', 'fa-train-subway'));
@@ -333,16 +317,3 @@ function preferencePlaces(apartment: HomeMatchApartment, p: HomeMatchProfile): A
   return places;
 }
 
-/** Walking minutes to the place the client pinned (Velven Match "near this place"), if any. */
-function walkingMinutesToPlace(apartment: HomeMatchApartment, p: HomeMatchProfile): number | undefined {
-  const lat = Number(apartment.propertyLatitude ?? apartment.latitude);
-  const lng = Number(apartment.propertyLongitude ?? apartment.longitude);
-  const toLat = Number(p.proximityLatitude);
-  const toLng = Number(p.proximityLongitude);
-  if (![lat, lng, toLat, toLng].every(Number.isFinite) || (!toLat && !toLng)) return undefined;
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const a = Math.sin(rad(toLat - lat) / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(toLat)) * Math.sin(rad(toLng - lng) / 2) ** 2;
-  const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  // Streets are not straight lines: ~1.3x the straight distance at 5 km/h.
-  return Math.max(1, Math.round((km * 1.3 * 60) / 5));
-}

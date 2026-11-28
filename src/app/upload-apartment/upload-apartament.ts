@@ -2222,43 +2222,9 @@ export class UploadApartment implements OnInit, OnDestroy, DoCheck {
     }
 
     this.loading = true;
-    const calculationAddress = [
-      this.selectedStreetValue,
-      this.form.streetNumber,
-      this.selectedDistrictValue,
-      'Tbilisi',
-    ]
-      .filter(Boolean)
-      .join(', ');
-    let nearbyTimes: NearbyWalkingTimes = {};
-    const reuseSaved =
-      Object.keys(this.editSavedNearby).length > 0 &&
-      !!this.editSavedLocationKey &&
-      this.editSavedLocationKey === this.nearbyLocationKey();
-    if (reuseSaved) {
-      nearbyTimes = { ...this.editSavedNearby };
-    } else
-      try {
-        // Google can hang or resolve outside Angular; never let it block publishing.
-        nearbyTimes = await Promise.race([
-          this.nearbyTimeService.getWalkingTimes(
-            calculationAddress,
-            this.form.propertyLatitude != null && this.form.propertyLongitude != null
-              ? {
-                  lat: Number(this.form.propertyLatitude),
-                  lng: Number(this.form.propertyLongitude),
-                }
-              : null,
-            // House cards show drive times, so measure a drive to every nearby place.
-            { driveAll: isHouseListing({ description: `Type: ${this.form.realEstateType}` }) },
-          ),
-          // Out-of-town homes also need drive routes, so allow a little longer.
-          new Promise<NearbyWalkingTimes>((resolve) => setTimeout(() => resolve({}), 12000)),
-        ]);
-      } catch (error) {
-        console.error('Could not calculate nearby walking times:', error);
-      }
-    this.applyNearbyFeatureFlags(nearbyTimes);
+    // Walking times are measured by the server (Google Routes) after the listing is saved,
+    // and again only when its location changes. The browser sends none.
+    const nearbyTimes: NearbyWalkingTimes = {};
     // Google callbacks resume outside NgZone, which would leave the page stuck
     // on "loading" until the next click. Re-enter the zone before sending.
     await new Promise<void>((resolve) => this.zone.run(() => resolve()));

@@ -41,6 +41,8 @@ export interface NearbyPlace {
 export class GooglePropertyMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input({ required: true }) address = '';
   @Input() apartmentTitle = 'Apartment';
+  /** City of the listing; the address is looked up inside it (defaults to Tbilisi). */
+  @Input() city?: string | null;
   @Input() latitude?: number;
   @Input() longitude?: number;
   @Input() compact = false;
@@ -132,6 +134,34 @@ export class GooglePropertyMapComponent implements AfterViewInit, OnChanges, OnD
     }
   }
   private parks?: ParkLayer;
+
+  /**
+   * Listings without a saved point: look the address up in its city. "ჩიტაძის ქ., 9, Mtatsminda"
+   * with only ", Georgia" added landed on a Chitadze street near Chiatura. A Tbilisi listing
+   * whose answer is outside Tbilisi falls back to its district, then to the city centre.
+   */
+  private async geocodeInCity(): Promise<{ lat: number; lng: number } | null> {
+    const city = (this.city || 'Tbilisi').trim();
+    const tbilisi = /^(tbilisi|თბილისი|тбилиси)$/i.test(city);
+    const insideTbilisi = (hit: { lat: number; lng: number }) =>
+      hit.lat >= 41.6 && hit.lat <= 41.86 && hit.lng >= 44.6 && hit.lng <= 45.05;
+    const lookUp = (address: string) =>
+      geocodeCached({
+        address,
+        region: 'GE',
+        componentRestrictions: { country: 'GE' },
+        ...(tbilisi ? { bounds: { south: 41.6, west: 44.6, north: 41.86, east: 45.05 } } : {}),
+      });
+    const address = this.address.trim();
+    const withCity = address.toLowerCase().includes(city.toLowerCase()) ? address : `${address}, ${city}`;
+    const hit = await lookUp(`${withCity}, Georgia`);
+    if (!tbilisi) return hit;
+    if (hit && insideTbilisi(hit)) return hit;
+    const district = address.split(',').pop()?.trim();
+    const districtHit = district ? await lookUp(`${district}, Tbilisi, Georgia`) : null;
+    if (districtHit && insideTbilisi(districtHit)) return districtHit;
+    return { lat: 41.7151, lng: 44.8271 };
+  }
 
   ngOnDestroy(): void {
     this.viewObserver?.disconnect();
@@ -273,7 +303,7 @@ export class GooglePropertyMapComponent implements AfterViewInit, OnChanges, OnD
         this.longitude! >= 39.8 &&
         this.longitude! <= 46.8;
       // Listings without a saved point fall back to their address, geocoded once per browser.
-      const geocoded = hasCoordinates ? null : await geocodeCached({ address: `${this.address}, Georgia` });
+      const geocoded = hasCoordinates ? null : await this.geocodeInCity();
       const location = hasCoordinates
         ? new google.maps.LatLng(this.latitude!, this.longitude!)
         : geocoded

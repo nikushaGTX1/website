@@ -76,6 +76,8 @@ export interface HomeMatchApartment {
   veterinaryDistanceMinutes?: number;
   /** JSON: nearest place name per minutes field, e.g. {"universityDistanceMinutes":"Ilia State University"}. */
   nearbyPlaceNames?: string;
+  /** Saved walking minutes to fixed destinations (API): {"university:iliauni":31,"city_center":22}. */
+  destinationWalkingMinutes?: string | null;
   /** e.g. "Minimum 6 months" / "Minimum 12 months"; unset means no minimum lease term. */
   minimumRentalPeriod?: string;
   /** Earliest date the property can be moved into (ISO date string). Unset means available now. */

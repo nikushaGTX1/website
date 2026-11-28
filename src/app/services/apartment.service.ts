@@ -216,6 +216,11 @@ export class ApartmentService {
     return this.http.get<ApartmentUploader[]>(`${this.apiUrl}/uploaders`);
   }
 
+  /** Admin: the server re-measures walking routes (Google) for every listing without complete ones. */
+  recalculateMissingWalkingRoutes(): Observable<{ queued: number }> {
+    return this.http.post<{ queued: number }>(`${this.apiUrl}/walking-routes/recalculate-missing`, {});
+  }
+
   refreshEvChargerDistances(): Observable<{ message: string; updated: number; checkedCount: number }> {
     return this.http
       .post<{ message: string; updated: number; checkedCount: number }>(`${this.apiUrl}/refresh-ev-chargers`, {})
