@@ -1,0 +1,911 @@
+diff --git a/package.json b/package.json
+index b17dc17..715c0b6 100644
+--- a/package.json
++++ b/package.json
+@@ -13,6 +13,7 @@
+     "test:unit": "tsx --tsconfig tsconfig.app.json --test \"src/**/*.spec.ts\"",
+     "test:myhome:ui": "node scripts/test-myhome-ui.mjs",
+     "test:clients:ui": "node scripts/test-clients-ui.mjs",
++    "test:offer:ui": "node scripts/test-apartment-offer-ui.mjs",
+     "test:crm:ui": "node scripts/test-crm-workspace-ui.mjs",
+     "test:owner-submissions:ui": "node scripts/test-owner-submissions-ui.mjs",
+     "test:crm-notifications:ui": "node scripts/test-crm-notifications-ui.mjs"
+diff --git a/scripts/test-apartment-offer-ui.mjs b/scripts/test-apartment-offer-ui.mjs
+new file mode 100644
+index 0000000..b8af5ab
+--- /dev/null
++++ b/scripts/test-apartment-offer-ui.mjs
+@@ -0,0 +1,131 @@
++// Serves dist/site/browser and drives the offer modal and CRM page against intercepted API responses.
++import { chromium } from 'playwright';
++import assert from 'node:assert/strict';
++import { createServer } from 'node:http';
++import { mkdir, readFile } from 'node:fs/promises';
++import { extname, join, normalize } from 'node:path';
++
++const root = 'dist/site/browser';
++const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
++const server = createServer(async (req, res) => {
++  const path = normalize(decodeURIComponent(req.url.split('?')[0]));
++  try {
++    const body = await readFile(join(root, path));
++    res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' }).end(body);
++  } catch {
++    res.writeHead(200, { 'content-type': 'text/html' }).end(await readFile(join(root, 'index.html')));
++  }
++}).listen(0);
++const base = `http://127.0.0.1:${server.address().port}`;
++await mkdir('tmp/offer-ui', { recursive: true });
++
++const profile = { propertyGoal: 'Rent', districts: ['Vake', 'Saburtalo'], locationFlexible: false, budgetMin: 900, budgetMax: 1200, currency: 'USD', adults: 2, children: 0, bedrooms: 2, bedroomChoices: [2], minSize: 65, hasPet: true, petTypes: ['Dog'], petType: 'Dog', dogSize: 'Small', petCount: 1, moveInTiming: 'Flexible', rentalDuration: 'TwelveMonths', topPriorities: ['Workspace'] };
++const board = { items: [{ id: 1042, identityVerified: false, nationality: 'Georgia', profile, agent: { name: 'Test Agent', phone: '+995555999888', photo: null } }], total: 1, page: 1, pageSize: 12 };
++const listings = [
++  { id: 7, title: 'Vake two bedroom', district: 'Vake', price: 1000, images: [] },
++  { id: 8, title: 'Saburtalo flat', district: 'Saburtalo', price: 1100, images: [] },
++];
++const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
++const token = (role) => `${b64({ alg: 'none' })}.${b64({ sub: 'u1', role, exp: 4102444800 })}.x`;
++let checks = 0;
++const ok = (value, message) => { assert.ok(value, message); checks++; };
++const browser = await chromium.launch(process.env.OFFER_UI_CHROMIUM ? { executablePath: process.env.OFFER_UI_CHROMIUM } : { channel: 'chrome' });
++
++async function open({ width, height, language = 'ka', role = 'Client', mine = listings, boardPage = board, respond }) {
++  const context = await browser.newContext({ viewport: { width, height } });
++  await context.addInitScript(({ token, language, role }) => {
++    try {
++      localStorage.setItem('velven-language', language);
++      if (token) { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify({ id: 'u1', fullName: 'Test', roles: [role], role })); }
++    } catch {}
++  }, { token: role ? token(role) : null, language, role });
++  const page = await context.newPage();
++  const posts = [];
++  await page.route('**/api/**', async (route) => {
++    const url = new URL(route.request().url());
++    if (url.pathname === '/api/client-board') return route.fulfill({ json: boardPage });
++    if (url.pathname.endsWith('/mine')) return route.fulfill({ json: mine });
++    if (url.pathname === '/api/apartment-offers' && route.request().method() === 'POST') {
++      posts.push(route.request().postDataJSON());
++      await new Promise((resolve) => setTimeout(resolve, 300));
++      return respond ? route.fulfill(respond) : route.fulfill({ json: { id: 1, status: 'pending' } });
++    }
++    return route.fulfill({ json: [] });
++  });
++  await page.goto(`${base}/clients`);
++  await page.locator('.cc-offer').first().click();
++  await page.locator('.offer-dialog').waitFor();
++  return { page, posts, context };
++}
++
++for (const [width, height] of [[320, 568], [375, 667], [430, 932], [768, 1024], [1280, 800], [1920, 1080]]) {
++  const { page, posts, context } = await open({ width, height });
++  const box = await page.locator('.offer-dialog').boundingBox();
++  ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height + 1, `dialog fits ${width}x${height}`);
++  ok(await page.locator('.offer-foot').isVisible(), 'footer visible');
++  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal page scroll');
++  const scroller = page.locator('.offer-scroll');
++  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
++  ok(await page.locator('.offer-security').evaluate((el) => { const r = el.getBoundingClientRect(); const f = document.querySelector('.offer-foot').getBoundingClientRect(); return r.bottom <= f.top + 1; }), 'content scrolls clear of footer');
++  await page.screenshot({ path: `tmp/offer-ui/modal-${width}.png` });
++  ok((await page.locator('.offer-share').innerText()).includes('შესთავაზეთ სხვა შესაბამის კლიენტებსაც'), 'Georgian share label');
++  await page.locator('.offer-send').click();
++  await page.locator('.offer-error').waitFor({ timeout: 3000 });
++  ok(posts.length === 0, 'validation before sending');
++  await page.locator('.offer-options input').first().check();
++  await page.locator('.offer-send').click({ clickCount: 3, force: true }).catch(() => undefined);
++  await page.locator('.offer-success').waitFor();
++  assert.deepEqual(posts, [{ clientId: 1042, apartmentId: 7, shareWithOtherClients: true }]); checks++;
++  await context.close();
++}
++
++{ const { page, posts, context } = await open({ width: 1280, height: 800, mine: [listings[0]] });
++  ok(await page.locator('.offer-options input').isChecked(), 'single listing preselected');
++  await page.locator('.offer-share input').uncheck();
++  await page.locator('.offer-send').click();
++  await page.locator('.offer-success').waitFor();
++  assert.equal(posts[0].shareWithOtherClients, false); checks++;
++  await context.close(); }
++{ const { page, context } = await open({ width: 1280, height: 800, mine: [listings[0]], respond: { status: 409, json: { code: 'already_offered' } } });
++  await page.locator('.offer-send').click();
++  await page.locator('.offer-error').waitFor();
++  ok((await page.locator('.offer-send').isEnabled()), 'retry possible after error');
++  await context.close(); }
++{ const { page, context } = await open({ width: 1280, height: 800, mine: [] });
++  ok(await page.locator('.offer-send').isDisabled() && await page.locator('a.offer-link').isVisible(), 'no listings: upload link');
++  await context.close(); }
++{ const { page, context } = await open({ width: 1280, height: 800, role: null });
++  ok(await page.locator('.offer-send').isDisabled() && await page.locator('button.offer-link').isVisible(), 'signed out: sign in');
++  await context.close(); }
++{ const { page, context } = await open({ width: 1280, height: 800, boardPage: { items: [], total: 0, page: 1, pageSize: 12 } });
++  ok(await page.locator('.offer-send').isDisabled(), 'example profile cannot send');
++  await page.keyboard.press('Escape');
++  await page.locator('.offer-dialog').waitFor({ state: 'detached' });
++  ok(await page.evaluate(() => getComputedStyle(document.body).overflow !== 'hidden'), 'scroll restored after close');
++  await context.close(); }
++
++{ // CRM review page and bell link target.
++  const context = await browser.newContext({ viewport: { width: 375, height: 667 } });
++  await context.addInitScript((value) => { localStorage.setItem('velven-language', 'en'); localStorage.setItem('token', value); localStorage.setItem('user', JSON.stringify({ id: 'a1', fullName: 'Agent', roles: ['Agent'], role: 'Agent', isAgent: true })); }, token('Agent'));
++  const page = await context.newPage();
++  const review = { id: 5, clientId: 1042, status: 'pending', shareWithOtherClients: true, createdAt: '2026-11-04T10:00:00Z', reviewedAt: null, isNew: true, submitter: { name: 'Owner', phone: '+995555111222' }, matchedClientIds: [], apartment: { id: 7, title: 'Vake two bedroom', price: 1000, district: 'Vake', street: '', bedrooms: 2, sizeSquareMeters: 80, isApproved: false, imageUrl: null } };
++  const calls = [];
++  await page.route('**/api/**', (route) => {
++    const path = new URL(route.request().url()).pathname;
++    if (route.request().method() === 'POST') calls.push(path);
++    if (path === '/api/apartment-offers') return route.fulfill({ json: [review] });
++    if (path.endsWith('/approve')) return route.fulfill({ json: { status: 'approved', matchedClients: 3 } });
++    return route.fulfill({ json: [] });
++  });
++  await page.goto(`${base}/crm/apartment-offers?offer=5`);
++  await page.locator('.offer.focused').waitFor();
++  ok((await page.locator('.offer.focused').innerText()).includes('Sharing with other clients: on'), 'review shows sharing');
++  await page.getByRole('button', { name: 'Approve' }).click();
++  await page.locator('.notice').waitFor();
++  ok((await page.locator('.notice').innerText()).includes('3'), 'approval shows matched count');
++  ok(calls.includes('/api/apartment-offers/5/approve') && calls.some((c) => c.endsWith('/apartment-offer/5/read')), 'approve and read calls sent');
++  await context.close(); }
++
++console.log(`Offer UI: ${checks} checks passed`);
++await browser.close();
++server.close();
+diff --git a/src/app/app-routing-module.ts b/src/app/app-routing-module.ts
+index 2f827b2..61f2d11 100644
+--- a/src/app/app-routing-module.ts
++++ b/src/app/app-routing-module.ts
+@@ -64,6 +64,13 @@ const routes: Routes = [
+     title: 'Client Matches | Velven',
+     canActivate: [authGuard, crmGuard],
+   },
++  {
++    // Agents approve or reject apartments users offered to a client.
++    path: 'crm/apartment-offers',
++    loadComponent: () => import('./crm/apartment-offers/apartment-offers').then((m) => m.ApartmentOffers),
++    title: 'Apartment offers | Velven',
++    canActivate: [authGuard, crmGuard],
++  },
+   {
+     path: 'crm/viewings',
+     loadComponent: () => import('./my-viewings/my-viewings').then((m) => m.MyViewings),
+diff --git a/src/app/app.html b/src/app/app.html
+index 00d5c0b..a40f541 100644
+--- a/src/app/app.html
++++ b/src/app/app.html
+@@ -53,6 +53,12 @@
+       [routerLinkActiveOptions]="{ exact: true }"
+       ><i class="fa-solid fa-user-group" aria-hidden="true"></i>Interested clients</a
+     >
++    <a
++      routerLink="/crm/apartment-offers"
++      routerLinkActive="selected"
++      [routerLinkActiveOptions]="{ exact: true }"
++      ><i class="fa-solid fa-house-circle-check" aria-hidden="true"></i>Apartment offers</a
++    >
+     <a
+       *ngIf="auth.isAgent || auth.isCrmManager"
+       routerLink="/crm/reviews"
+diff --git a/src/app/app.ts b/src/app/app.ts
+index 4c307cf..6fdf806 100644
+--- a/src/app/app.ts
++++ b/src/app/app.ts
+@@ -248,6 +248,7 @@ export class App implements AfterViewInit {
+       listings: 'My listings',
+       'owner-submissions': 'Owner submissions',
+       'interested-clients': 'Interested clients',
++      'apartment-offers': 'Apartment offers',
+       'photo-cleaner': 'Watermark remover',
+       approvals: 'Listing approvals',
+       coupons: 'Coupons',
+diff --git a/src/app/clients/clients.css b/src/app/clients/clients.css
+index f4e6f6b..35302e6 100644
+--- a/src/app/clients/clients.css
++++ b/src/app/clients/clients.css
+@@ -573,7 +573,7 @@ h1 { margin: 0; color: var(--ink); font-size: clamp(36px, 5vw, 68px); font-weigh
+   display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; margin-top: auto;
+   border-radius: 10px; background: var(--brand); color: #fff; font-size: 16px; font-weight: 700; text-decoration: none;
+ }
+-.cc-offer { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin-top: 6px; color: var(--brand); font-size: 16px; font-weight: 700; text-decoration: none; }
++.cc-offer { width: 100%; border: 0; background: none; font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin-top: 6px; color: var(--brand); font-size: 16px; font-weight: 700; text-decoration: none; }
+ @media (hover: hover) {
+   .cc-contact:hover { background: #3a1479; }
+   .cc-offer:hover span { text-decoration: underline; }
+diff --git a/src/app/clients/clients.html b/src/app/clients/clients.html
+index a75fa79..e3b8100 100644
+--- a/src/app/clients/clients.html
++++ b/src/app/clients/clients.html
+@@ -131,7 +131,7 @@
+               </div>
+               <a class="cc-contact" *ngIf="client.agent.phone; else noPhone" [href]="'tel:' + client.agent.phone"><i class="fa-solid fa-phone" aria-hidden="true"></i> Contact agent</a>
+               <ng-template #noPhone><a class="cc-contact" routerLink="/agent-profile"><i class="fa-solid fa-phone" aria-hidden="true"></i> Contact agent</a></ng-template>
+-              <a class="cc-offer" routerLink="/upload-apartment" [queryParams]="suggest(client)"><span>Offer your apartment</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
++              <button type="button" class="cc-offer" (click)="offerClient = client"><span>Offer your apartment</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+             </div>
+           </article>
+         }
+@@ -152,6 +152,10 @@
+     <a routerLink="/upload-apartment">Offer your apartment <span aria-hidden="true">→</span></a>
+   </section>
+ 
++  @if (offerClient) {
++    <app-offer-apartment-modal [client]="offerClient" [goal]="goal" [example]="showingExamples" [uploadParams]="suggest(offerClient)" (closed)="offerClient = null"></app-offer-apartment-modal>
++  }
++
+   @if (openFilter && filterSheet && openFilterDef; as sheet) {
+     <div class="sheet-backdrop" #sheetPortal (click)="openFilter = null">
+       <div class="filter-sheet" role="dialog" aria-modal="true" [attr.aria-label]="sheet.label" (click)="$event.stopPropagation()">
+diff --git a/src/app/clients/clients.ts b/src/app/clients/clients.ts
+index dbf7350..35202df 100644
+--- a/src/app/clients/clients.ts
++++ b/src/app/clients/clients.ts
+@@ -19,6 +19,7 @@ import { answerLabel } from '../ai-home-match/services/answer-labels';
+ import { enableFlagEmojis } from '../utils/flag-emoji';
+ import { PhotoUrlPipe } from '../shared/photo-url.pipe';
+ import { TranslationService } from '../services/translation.service';
++import { OfferApartmentModal } from './offer-apartment-modal';
+ 
+ // Windows has no flag emoji; this loads a small flag font instead.
+ enableFlagEmojis();
+@@ -75,7 +76,7 @@ function countryFlag(name: string | null | undefined): string {
+ 
+ @Component({
+   selector: 'app-clients',
+-  imports: [PhotoUrlPipe, CommonModule, FormsModule, RouterLink],
++  imports: [PhotoUrlPipe, CommonModule, FormsModule, RouterLink, OfferApartmentModal],
+   templateUrl: './clients.html',
+   styleUrl: './clients.css',
+ })
+@@ -108,6 +109,8 @@ export class Clients implements OnInit, OnDestroy {
+     'Sololaki',
+     'Samgori',
+   ];
++  /** The client whose "Offer your apartment" modal is open. */
++  offerClient: BoardClient | null = null;
+   district = '';
+   budget = '';
+   timing = '';
+diff --git a/src/app/clients/offer-apartment-modal.css b/src/app/clients/offer-apartment-modal.css
+new file mode 100644
+index 0000000..b223c01
+--- /dev/null
++++ b/src/app/clients/offer-apartment-modal.css
+@@ -0,0 +1,53 @@
++.offer-backdrop { --brand: #451a8f; --ink: #14112a; --muted: #6b6478; --line: #e9e5f0; --soft: #f3effa; position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(20, 17, 42, 0.55); }
++.offer-dialog { display: flex; flex-direction: column; width: min(720px, 100%); max-height: min(100%, 860px); overflow: hidden; border-radius: 24px; background: #fff; color: var(--ink); box-shadow: 0 24px 70px rgba(20, 17, 42, 0.3); }
++.offer-head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 20px 32px 8px; }
++.offer-brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; }
++.offer-brand img { width: 30px; height: 30px; }
++.offer-close { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--soft); color: var(--brand); font-size: 18px; cursor: pointer; }
++.offer-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 32px 16px; }
++h2 { margin: 0; font-size: clamp(25px, 4vw, 34px); line-height: 1.2; }
++.offer-sub { margin: 6px 0 20px; color: var(--muted); font-size: 17px; }
++.offer-client { display: flex; gap: 18px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
++.offer-avatar { display: grid; flex: none; place-items: center; width: 72px; height: 72px; border-radius: 18px; background: var(--soft); color: var(--brand); font-size: 30px; }
++.offer-client h3 { margin: 0 0 8px; font-size: 21px; }
++.offer-client ul { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: #3f3a4f; }
++.offer-client li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
++.offer-client li i { color: var(--brand); }
++.offer-listings { padding: 18px 0 4px; }
++.offer-listings h3 { margin: 0 0 10px; font-size: 17px; }
++.offer-options { display: grid; gap: 8px; max-height: 190px; overflow-y: auto; }
++.offer-options label { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
++.offer-options label.selected { border-color: var(--brand); background: var(--soft); }
++.offer-options input, .offer-share input { flex: none; width: 22px; height: 22px; accent-color: var(--brand); }
++.offer-options strong, .offer-options small { display: block; overflow-wrap: anywhere; }
++.offer-options small { margin-top: 2px; color: var(--muted); }
++.offer-skeleton { height: 56px; border-radius: 12px; background: var(--soft); }
++.offer-note { margin: 0 0 8px; color: var(--muted); }
++.offer-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--brand); font: inherit; font-weight: 700; cursor: pointer; }
++.offer-share { display: flex; gap: 16px; margin-top: 14px; padding: 18px; border-radius: 16px; background: var(--soft); cursor: pointer; }
++.offer-share strong { display: block; margin-bottom: 4px; font-size: 18px; }
++.offer-share small { display: block; color: #4b4560; font-size: 15px; line-height: 1.5; }
++.offer-hint { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
++.offer-security { display: flex; gap: 12px; align-items: center; margin: 12px 0 0; padding: 12px 16px; border-radius: 12px; background: #f7f6fa; color: #4b4560; font-size: 15px; }
++.offer-security i { color: var(--brand); font-size: 20px; }
++.offer-error { margin: 12px 0 0; color: #b42318; font-weight: 600; }
++.offer-foot { display: flex; flex: none; gap: 16px; justify-content: space-between; padding: 16px 32px 24px; border-top: 1px solid var(--line); }
++.offer-back, .offer-send { min-height: 54px; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; }
++.offer-back { flex: 0 1 170px; border: 2px solid var(--brand); background: #fff; color: var(--brand); }
++.offer-send { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 10px; max-width: 420px; padding: 0 20px; border: 0; background: var(--brand); color: #fff; }
++.offer-send:disabled { opacity: 0.55; cursor: not-allowed; }
++.offer-success { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 32px 36px; text-align: center; }
++.offer-success > i { color: var(--brand); font-size: 52px; }
++.offer-success p { margin: 0 0 8px; color: var(--muted); }
++.offer-success .offer-send { flex: none; min-width: 180px; }
++@media (max-width: 620px) {
++  .offer-backdrop { align-items: flex-end; padding: 0; }
++  .offer-dialog { width: 100%; max-height: 94dvh; border-radius: 22px 22px 0 0; }
++  .offer-head { padding: 14px 16px 4px; }
++  .offer-scroll { padding: 8px 16px 14px; }
++  .offer-foot { padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); gap: 10px; }
++  .offer-back { flex: 0 0 100px; }
++  .offer-avatar { width: 54px; height: 54px; font-size: 23px; border-radius: 14px; }
++  .offer-share { padding: 14px; gap: 12px; }
++  .offer-share strong { font-size: 16px; }
++}
+diff --git a/src/app/clients/offer-apartment-modal.html b/src/app/clients/offer-apartment-modal.html
+new file mode 100644
+index 0000000..d4f601a
+--- /dev/null
++++ b/src/app/clients/offer-apartment-modal.html
+@@ -0,0 +1,87 @@
++<div class="offer-backdrop" (click)="closed.emit()">
++  <div class="offer-dialog" role="dialog" aria-modal="true" aria-labelledby="offer-title" (click)="$event.stopPropagation()">
++    <header class="offer-head">
++      <div class="offer-brand"><img src="/velven-mark.svg" alt="" aria-hidden="true" /><span data-no-translate>Velven</span></div>
++      <button type="button" class="offer-close" aria-label="Close" (click)="closed.emit()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
++    </header>
++
++    @if (submitted) {
++      <div class="offer-scroll offer-success" role="status">
++        <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
++        <h2 id="offer-title">Your apartment was sent to the agent</h2>
++        <p>The agent will review it before it is offered to anyone.</p>
++        <button type="button" class="offer-send" (click)="closed.emit()">Done</button>
++      </div>
++    } @else {
++      <div class="offer-scroll">
++        <h2 id="offer-title">Offer your apartment</h2>
++        <p class="offer-sub"><span>You are offering an apartment to client</span> #{{ client.id }}</p>
++
++        <section class="offer-client">
++          <span class="offer-avatar" aria-hidden="true"><i class="fa-regular fa-user"></i></span>
++          <div>
++            <h3><span>{{ goal === 'Buy' ? 'Buyer' : 'Client' }}</span> #{{ client.id }}</h3>
++            <ul>
++              <li><i class="fa-solid fa-wallet" aria-hidden="true"></i><strong>{{ currency }}{{ client.profile.budgetMin | number }}–{{ client.profile.budgetMax | number }}</strong><span *ngIf="goal !== 'Buy'">/ month</span></li>
++              <li><i class="fa-solid fa-location-dot" aria-hidden="true"></i>
++                @for (district of client.profile.districts; track district) {@if ($index) {<span> · </span>}<span>{{ label(district) }}</span>}
++                <span *ngIf="!client.profile.districts.length">{{ client.profile.locationFlexible ? 'Flexible location' : 'Selected map area' }}</span>
++              </li>
++              <li><i class="fa-solid fa-user-group" aria-hidden="true"></i>{{ residents }} @if (residents === 1) {<span>person</span>} @else {<span>people</span>}</li>
++              <li *ngIf="client.profile.bedrooms != null"><i class="fa-solid fa-bed" aria-hidden="true"></i>{{ client.profile.bedrooms }} @if (client.profile.bedrooms === 1) {<span>bedroom</span>} @else {<span>bedrooms</span>}</li>
++              <li *ngIf="client.profile.minSize"><i class="fa-solid fa-house" aria-hidden="true"></i>{{ client.profile.minSize }}+ m²</li>
++              <li *ngIf="goal !== 'Buy' && client.profile.hasPet"><i class="fa-solid fa-paw" aria-hidden="true"></i><span>With pets</span></li>
++            </ul>
++          </div>
++        </section>
++
++        <section class="offer-listings" aria-labelledby="offer-listing-title">
++          <h3 id="offer-listing-title">Your apartment</h3>
++          @if (example) {
++            <p class="offer-note">This is an example profile, so nothing can be sent to it.</p>
++          } @else if (!loggedIn) {
++            <p class="offer-note">Sign in to choose one of your listings.</p>
++            <button type="button" class="offer-link" (click)="signIn()">Sign in</button>
++          } @else if (loading) {
++            <div class="offer-skeleton" aria-label="Loading your listings"></div>
++          } @else if (loadFailed) {
++            <p class="offer-error" role="alert">Your listings could not be loaded.</p>
++            <button type="button" class="offer-link" (click)="loadListings()">Retry</button>
++          } @else if (!listings.length) {
++            <p class="offer-note">You have no listings yet. Upload your apartment first, then come back to offer it.</p>
++            <a class="offer-link" routerLink="/upload-apartment" [queryParams]="uploadParams" (click)="closed.emit()">Upload your apartment</a>
++          } @else {
++            <div class="offer-options">
++              @for (listing of listings; track listing.id) {
++                <label [class.selected]="apartmentId === listing.id">
++                  <input type="radio" name="offerApartment" [value]="listing.id" [(ngModel)]="apartmentId" (ngModelChange)="error = ''" />
++                  <span><strong data-no-translate>{{ listing.title }}</strong><small><span data-no-translate>{{ listing.district }}</span> · ${{ listing.price | number }}</small></span>
++                </label>
++              }
++            </div>
++          }
++        </section>
++
++        <label class="offer-share">
++          <input type="checkbox" name="offerShare" [(ngModel)]="share" />
++          <span>
++            <strong>Offer to other matching clients too</strong>
++            <small>After the agent's review, your apartment may also be offered to other clients whose requirements it meets.</small>
++          </span>
++        </label>
++        <p class="offer-hint">If you uncheck this, the apartment is sent only to the selected client.</p>
++
++        <p class="offer-security"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>A Velven agent reviews every offer. Sharing does not reveal clients' private details.</span></p>
++        <p class="offer-error" *ngIf="error" role="alert">{{ error }}</p>
++      </div>
++
++      <footer class="offer-foot">
++        <button type="button" class="offer-back" (click)="closed.emit()">Back</button>
++        <button type="button" class="offer-send" [disabled]="!canSend || submitting" [attr.aria-busy]="submitting" (click)="send()">
++          @if (submitting) {<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>Sending…</span>}
++          @else {<span>Send to agent</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>}
++        </button>
++      </footer>
++    }
++  </div>
++</div>
+diff --git a/src/app/clients/offer-apartment-modal.ts b/src/app/clients/offer-apartment-modal.ts
+new file mode 100644
+index 0000000..4bb578a
+--- /dev/null
++++ b/src/app/clients/offer-apartment-modal.ts
+@@ -0,0 +1,138 @@
++import { ChangeDetectorRef, Component, ElementRef, EventEmitter, HostListener, Input, OnDestroy, OnInit, Output } from '@angular/core';
++import { CommonModule } from '@angular/common';
++import { FormsModule } from '@angular/forms';
++import { Router, RouterLink } from '@angular/router';
++import { Subscription } from 'rxjs';
++import { answerLabel } from '../ai-home-match/services/answer-labels';
++import { Apartment } from '../models/apartment';
++import { ApartmentService } from '../services/apartment.service';
++import { ApartmentOfferService } from '../services/apartment-offer.service';
++import { AuthService } from '../services/auth.service';
++import { BoardClient } from '../services/client-board.service';
++import { claimEscape, escapeAlreadyHandled } from '../utils/escape-layer';
++import { lockPageScroll, unlockPageScroll } from '../utils/page-scroll-lock';
++
++@Component({
++  selector: 'app-offer-apartment-modal',
++  imports: [CommonModule, FormsModule, RouterLink],
++  templateUrl: './offer-apartment-modal.html',
++  styleUrl: './offer-apartment-modal.css',
++})
++export class OfferApartmentModal implements OnInit, OnDestroy {
++  @Input({ required: true }) client!: BoardClient;
++  @Input() goal: 'Rent' | 'Buy' = 'Rent';
++  /** Example cards are not real clients: the modal shows them but cannot send. */
++  @Input() example = false;
++  @Input() uploadParams: Record<string, unknown> = {};
++  @Output() closed = new EventEmitter<void>();
++
++  readonly label = answerLabel;
++  listings: Apartment[] = [];
++  loading = true;
++  loadFailed = false;
++  apartmentId: number | null = null;
++  share = true;
++  submitting = false;
++  submitted = false;
++  error = '';
++  private requests = new Subscription();
++
++  constructor(
++    private apartments: ApartmentService,
++    private offers: ApartmentOfferService,
++    private auth: AuthService,
++    private router: Router,
++    private cdr: ChangeDetectorRef,
++    private host: ElementRef<HTMLElement>,
++  ) {}
++
++  ngOnInit(): void {
++    // On <body> so it covers the site header; Angular still removes the host when it closes.
++    document.body.appendChild(this.host.nativeElement);
++    lockPageScroll();
++    if (!this.example) this.loadListings();
++    else this.loading = false;
++  }
++
++  ngOnDestroy(): void {
++    unlockPageScroll();
++    this.requests.unsubscribe();
++  }
++
++  loadListings(): void {
++    if (!this.auth.isLoggedIn) {
++      this.loading = false;
++      return;
++    }
++    this.loading = true;
++    this.loadFailed = false;
++    this.requests.add(this.apartments.getMyApartments().subscribe({
++      next: (items) => {
++        this.listings = items;
++        if (items.length === 1) this.apartmentId = items[0].id;
++        this.loading = false;
++        this.cdr.markForCheck();
++      },
++      error: () => {
++        this.loadFailed = true;
++        this.loading = false;
++        this.cdr.markForCheck();
++      },
++    }));
++  }
++
++  get loggedIn(): boolean {
++    return this.auth.isLoggedIn;
++  }
++
++  get canSend(): boolean {
++    return !this.example && this.loggedIn && !this.loading && !this.loadFailed && this.listings.length > 0;
++  }
++
++  get currency(): string {
++    return ({ USD: '$', EUR: '€', GEL: '₾' } as Record<string, string>)[this.client.profile.currency] ?? '';
++  }
++
++  get residents(): number {
++    return this.client.profile.adults + this.client.profile.children;
++  }
++
++  signIn(): void {
++    this.closed.emit();
++    void this.router.navigate(['/login'], { queryParams: { returnUrl: '/clients' } });
++  }
++
++  send(): void {
++    if (this.submitting || !this.canSend) return;
++    if (this.apartmentId === null) {
++      this.error = 'Please choose an apartment.';
++      return;
++    }
++    this.submitting = true;
++    this.error = '';
++    this.requests.add(this.offers.submit(this.client.id, this.apartmentId, this.share).subscribe({
++      next: () => {
++        this.submitting = false;
++        this.submitted = true;
++        this.cdr.markForCheck();
++      },
++      error: (response) => {
++        this.submitting = false;
++        const code = response?.error?.code;
++        this.error = code === 'already_offered' ? 'You have already offered this apartment to this client.'
++          : code === 'client_not_found' ? 'This client is no longer available.'
++          : code === 'apartment_not_found' ? 'This apartment could not be offered.'
++          : response?.status === 429 ? 'Too many attempts. Please try again later.'
++          : 'Something went wrong. Please try again.';
++        this.cdr.markForCheck();
++      },
++    }));
++  }
++
++  @HostListener('document:keydown.escape', ['$event'])
++  onEscape(event: Event): void {
++    if (escapeAlreadyHandled(event)) return;
++    claimEscape(event);
++    this.closed.emit();
++  }
++}
+diff --git a/src/app/crm/apartment-offers/apartment-offers.css b/src/app/crm/apartment-offers/apartment-offers.css
+new file mode 100644
+index 0000000..3ab7415
+--- /dev/null
++++ b/src/app/crm/apartment-offers/apartment-offers.css
+@@ -0,0 +1,25 @@
++.page { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; color: #14112a; }
++.back { color: #451a8f; font-weight: 700; text-decoration: none; }
++h1 { margin: 12px 0 6px; font-size: 30px; }
++.lead, .meta { color: #6b6478; }
++.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0; }
++.tabs button { min-height: 44px; padding: 0 16px; border: 1px solid #e9e5f0; border-radius: 10px; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
++.tabs .active { border-color: #451a8f; background: #451a8f; color: #fff; }
++.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
++.offer { display: flex; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid #e9e5f0; border-radius: 14px; background: #fff; }
++.offer.focused { border-color: #451a8f; box-shadow: 0 0 0 2px #451a8f33; }
++.offer h2, .offer h3 { margin: 4px 0; font-size: 19px; overflow-wrap: anywhere; }
++.offer p { margin: 6px 0; }
++.tag { display: inline-block; margin-right: 6px; padding: 3px 9px; border-radius: 999px; background: #f3effa; font-size: 13px; }
++.tag.on { background: #451a8f; color: #fff; }
++.actions { display: flex; flex: none; flex-direction: column; gap: 8px; }
++.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
++.primary { border: 0; background: #451a8f; color: #fff; }
++.secondary { border: 1px solid #451a8f; background: #fff; color: #451a8f; }
++button:disabled { opacity: 0.55; cursor: not-allowed; }
++.notice { padding: 10px 14px; border-radius: 10px; background: #f3effa; }
++.failure { color: #b42318; font-weight: 600; }
++.skeleton { height: 140px; border-radius: 14px; background: #f3effa; }
++.state { padding: 40px 16px; text-align: center; }
++.matches { margin-top: 36px; }
++@media (max-width: 620px) { .offer { flex-direction: column; } .actions { flex-direction: row; flex-wrap: wrap; } .actions > * { flex: 1 1 120px; } }
+diff --git a/src/app/crm/apartment-offers/apartment-offers.html b/src/app/crm/apartment-offers/apartment-offers.html
+new file mode 100644
+index 0000000..5e85d9a
+--- /dev/null
++++ b/src/app/crm/apartment-offers/apartment-offers.html
+@@ -0,0 +1,64 @@
++<main class="page">
++  <a class="back" routerLink="/crm"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> CRM</a>
++  <h1>Apartment offers</h1>
++  <p class="lead">Apartments users offered to your clients. Approving does not publish the listing.</p>
++
++  <div class="tabs" role="tablist" aria-label="Offer status">
++    @for (tab of tabs; track tab.value) {
++      <button type="button" role="tab" [class.active]="status === tab.value" [attr.aria-selected]="status === tab.value" (click)="setStatus(tab.value)">{{ tab.label }}</button>
++    }
++  </div>
++  <p class="notice" *ngIf="notice" role="status">{{ notice }}</p>
++  <p class="failure" *ngIf="actionError" role="alert">{{ actionError }}</p>
++
++  @if (loading) {
++    <div class="skeleton" aria-label="Loading offers"></div>
++  } @else if (error) {
++    <div class="state" role="alert"><h2>{{ error }}</h2><button type="button" class="primary" (click)="load()">Try again</button></div>
++  } @else if (!items.length) {
++    <div class="state"><h2>No offers here.</h2></div>
++  } @else {
++    <ul class="list">
++      @for (item of items; track item.id) {
++        <li class="offer" [class.focused]="item.id === focusId">
++          <div class="info">
++            <p class="meta"><strong><span>Client</span> #{{ item.clientId }}</strong> · {{ item.createdAt | date: 'dd.MM.yyyy HH:mm' }}</p>
++            <h2 data-no-translate>{{ item.apartment.title }}</h2>
++            <p><app-currency-price [usdPrice]="item.apartment.price"></app-currency-price> · <span data-no-translate>{{ item.apartment.district }}</span> · {{ item.apartment.bedrooms }} <span>bedrooms</span> · {{ item.apartment.sizeSquareMeters }} m²</p>
++            <p>
++              @if (item.shareWithOtherClients) {<span class="tag on">Sharing with other clients: on</span>} @else {<span class="tag">Sharing with other clients: off</span>}
++              @if (!item.apartment.isApproved) {<span class="tag">Listing not published</span>}
++            </p>
++            <p *ngIf="item.submitter.name || item.submitter.phone"><span>Submitted by</span> <span data-no-translate>{{ item.submitter.name }}</span> <a *ngIf="item.submitter.phone" [href]="'tel:' + item.submitter.phone">{{ item.submitter.phone }}</a></p>
++            <p *ngIf="item.matchedClientIds.length"><span>Compatible clients</span>: @for (id of item.matchedClientIds; track id) {#{{ id }} }</p>
++          </div>
++          <div class="actions">
++            <a class="secondary" [routerLink]="['/apartments', item.apartment.id]">View apartment</a>
++            @if (item.status === 'pending') {
++              <button type="button" class="secondary" [disabled]="busyId !== null" (click)="review(item, 'reject')">Reject</button>
++              <button type="button" class="primary" [disabled]="busyId !== null" (click)="review(item, 'approve')">Approve</button>
++            }
++          </div>
++        </li>
++      }
++    </ul>
++  }
++
++  @if (matches.length) {
++    <section class="matches">
++      <h2>Compatible with your clients</h2>
++      <ul class="list">
++        @for (match of matches; track match.id) {
++          <li class="offer">
++            <div class="info">
++              <p class="meta"><strong><span>Client</span> #{{ match.clientId }}</strong> · {{ match.createdAt | date: 'dd.MM.yyyy' }}</p>
++              <h3 data-no-translate>{{ match.apartment.title }}</h3>
++              <p><app-currency-price [usdPrice]="match.apartment.price"></app-currency-price> · <span data-no-translate>{{ match.apartment.district }}</span> · {{ match.apartment.bedrooms }} <span>bedrooms</span></p>
++            </div>
++            <div class="actions"><a class="secondary" [routerLink]="['/apartments', match.apartment.id]">View apartment</a></div>
++          </li>
++        }
++      </ul>
++    </section>
++  }
++</main>
+diff --git a/src/app/crm/apartment-offers/apartment-offers.ts b/src/app/crm/apartment-offers/apartment-offers.ts
+new file mode 100644
+index 0000000..5e75539
+--- /dev/null
++++ b/src/app/crm/apartment-offers/apartment-offers.ts
+@@ -0,0 +1,98 @@
++import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
++import { CommonModule } from '@angular/common';
++import { ActivatedRoute, RouterLink } from '@angular/router';
++import { ApartmentOfferMatchItem, ApartmentOfferReview, ApartmentOfferService, OfferStatus } from '../../services/apartment-offer.service';
++import { ListingInterestService } from '../../services/listing-interest.service';
++import { CurrencyPrice } from '../../currency-price/currency-price';
++
++/** CRM: apartments users offered to a client. Nothing reaches a client before the agent approves. */
++@Component({
++  selector: 'app-apartment-offers',
++  imports: [CommonModule, RouterLink, CurrencyPrice],
++  templateUrl: './apartment-offers.html',
++  styleUrl: './apartment-offers.css',
++})
++export class ApartmentOffers implements OnInit {
++  readonly tabs: { value: OfferStatus; label: string }[] = [
++    { value: 'pending', label: 'To review' },
++    { value: 'approved', label: 'Approved' },
++    { value: 'rejected', label: 'Rejected' },
++  ];
++  status: OfferStatus = 'pending';
++  items: ApartmentOfferReview[] = [];
++  matches: ApartmentOfferMatchItem[] = [];
++  focusId: number | null = null;
++  loading = true;
++  error = '';
++  actionError = '';
++  notice = '';
++  busyId: number | null = null;
++
++  constructor(
++    private offers: ApartmentOfferService,
++    private interests: ListingInterestService,
++    private route: ActivatedRoute,
++    private cdr: ChangeDetectorRef,
++  ) {}
++
++  ngOnInit(): void {
++    const offer = Number(this.route.snapshot.queryParamMap.get('offer'));
++    this.focusId = Number.isInteger(offer) && offer > 0 ? offer : null;
++    this.load();
++    this.offers.matches().subscribe({
++      next: (matches) => {
++        this.matches = matches;
++        this.cdr.markForCheck();
++      },
++      error: () => undefined,
++    });
++  }
++
++  setStatus(status: OfferStatus): void {
++    if (status === this.status) return;
++    this.status = status;
++    this.notice = '';
++    this.load();
++  }
++
++  load(): void {
++    this.loading = true;
++    this.error = '';
++    this.actionError = '';
++    this.offers.reviews(this.status).subscribe({
++      next: (items) => {
++        this.items = items;
++        this.loading = false;
++        this.cdr.markForCheck();
++        for (const item of items.filter((row) => row.isNew && row.status === 'pending'))
++          this.interests.markRead(item.id, 'apartment-offer').subscribe({ error: () => undefined });
++      },
++      error: () => {
++        this.error = 'Offers could not be loaded.';
++        this.loading = false;
++        this.cdr.markForCheck();
++      },
++    });
++  }
++
++  review(item: ApartmentOfferReview, action: 'approve' | 'reject'): void {
++    if (this.busyId !== null) return;
++    this.busyId = item.id;
++    this.actionError = '';
++    this.offers[action](item.id).subscribe({
++      next: (result) => {
++        this.busyId = null;
++        this.items = this.items.filter((row) => row.id !== item.id);
++        this.notice = action === 'reject' ? 'Offer rejected.' : item.shareWithOtherClients
++          ? `Offer approved. Compatible other clients: ${result.matchedClients}.`
++          : 'Offer approved for the selected client only.';
++        this.cdr.markForCheck();
++      },
++      error: (response) => {
++        this.busyId = null;
++        this.actionError = response?.status === 409 ? 'This offer was already reviewed.' : 'The review could not be saved.';
++        this.cdr.markForCheck();
++      },
++    });
++  }
++}
+diff --git a/src/app/i18n/client-board-translations.ts b/src/app/i18n/client-board-translations.ts
+index 6bc5396..27ca737 100644
+--- a/src/app/i18n/client-board-translations.ts
++++ b/src/app/i18n/client-board-translations.ts
+@@ -182,6 +182,34 @@ export const CLIENT_BOARD_COPY: readonly (readonly [string, string, string])[] =
+   ],
+   ['Submitting profile…', 'პროფილი იგზავნება…', 'Отправка профиля…'],
+   ['Continue to my matches', 'შესაბამისი ბინების ნახვა', 'Перейти к подборке'],
++  ['You are offering an apartment to client', 'ბინას სთავაზობთ კლიენტს', 'Вы предлагаете квартиру клиенту'],
++  ['Your apartment', 'თქვენი ბინა', 'Ваша квартира'],
++  ['This is an example profile, so nothing can be sent to it.', 'ეს სანიმუშო პროფილია, ამიტომ მასზე გაგზავნა შეუძლებელია.', 'Это пример профиля, поэтому отправить ему предложение нельзя.'],
++  ['Sign in to choose one of your listings.', 'შედით სისტემაში, რომ აირჩიოთ თქვენი განცხადება.', 'Войдите, чтобы выбрать своё объявление.'],
++  ['Your listings could not be loaded.', 'თქვენი განცხადებები ვერ ჩაიტვირთა.', 'Не удалось загрузить ваши объявления.'],
++  ['You have no listings yet. Upload your apartment first, then come back to offer it.', 'ჯერ განცხადება არ გაქვთ. ჯერ ატვირთეთ ბინა და შემდეგ შესთავაზეთ.', 'У вас пока нет объявлений. Сначала загрузите квартиру, затем предложите её.'],
++  ['Upload your apartment', 'ატვირთეთ თქვენი ბინა', 'Загрузите свою квартиру'],
++  ['Offer to other matching clients too', 'შესთავაზეთ სხვა შესაბამის კლიენტებსაც', 'Предложить и другим подходящим клиентам'],
++  ["After the agent's review, your apartment may also be offered to other clients whose requirements it meets.", 'აგენტის შემოწმების შემდეგ თქვენი ბინა შესაძლოა შესთავაზონ სხვა კლიენტებსაც, რომელთა მოთხოვნებსაც ის შეესაბამება.', 'После проверки агентом вашу квартиру могут предложить и другим клиентам, требованиям которых она соответствует.'],
++  ['If you uncheck this, the apartment is sent only to the selected client.', 'მონიშვნის მოხსნის შემთხვევაში ბინა მხოლოდ არჩეულ კლიენტს გაეგზავნება.', 'Если снять отметку, квартира будет отправлена только выбранному клиенту.'],
++  ["A Velven agent reviews every offer. Sharing does not reveal clients' private details.", 'შეთავაზებას Velven-ის აგენტი ამოწმებს. გაზიარება კლიენტების პირად მონაცემებს არ ამხელს.', 'Каждое предложение проверяет агент Velven. Клиентские личные данные при этом не раскрываются.'],
++  ['Send to agent', 'გაუგზავნეთ აგენტს', 'Отправить агенту'],
++  ['Sending…', 'იგზავნება…', 'Отправка…'],
++  ['Your apartment was sent to the agent', 'თქვენი ბინა აგენტს გაეგზავნა', 'Ваша квартира отправлена агенту'],
++  ['The agent will review it before it is offered to anyone.', 'აგენტი მას შეამოწმებს, სანამ ვინმეს შესთავაზებს.', 'Агент проверит её, прежде чем кому-либо предложить.'],
++  ['Please choose an apartment.', 'გთხოვთ, აირჩიოთ ბინა.', 'Пожалуйста, выберите квартиру.'],
++  ['You have already offered this apartment to this client.', 'ეს ბინა ამ კლიენტს უკვე შესთავაზეთ.', 'Вы уже предлагали эту квартиру этому клиенту.'],
++  ['This client is no longer available.', 'ეს კლიენტი აღარ არის ხელმისაწვდომი.', 'Этот клиент больше не доступен.'],
++  ['This apartment could not be offered.', 'ამ ბინის შეთავაზება ვერ მოხერხდა.', 'Не удалось предложить эту квартиру.'],
++  ['Too many attempts. Please try again later.', 'ძალიან ბევრი მცდელობა. გთხოვთ, სცადოთ მოგვიანებით.', 'Слишком много попыток. Повторите позже.'],
++  ['Apartment offers', 'ბინების შეთავაზებები', 'Предложения квартир'],
++  ['Apartments users offered to your clients. Approving does not publish the listing.', 'ბინები, რომლებიც მომხმარებლებმა თქვენს კლიენტებს შესთავაზეს. დამტკიცება განცხადებას არ აქვეყნებს.', 'Квартиры, которые пользователи предложили вашим клиентам. Одобрение не публикует объявление.'],
++  ['Sharing with other clients: on', 'სხვა კლიენტებთან გაზიარება: ჩართულია', 'Показ другим клиентам: включён'],
++  ['Sharing with other clients: off', 'სხვა კლიენტებთან გაზიარება: გამორთულია', 'Показ другим клиентам: выключен'],
++  ['Listing not published', 'განცხადება გამოქვეყნებული არ არის', 'Объявление не опубликовано'],
++  ['Compatible clients', 'შესაბამისი კლიენტები', 'Подходящие клиенты'],
++  ['Compatible with your clients', 'შეესაბამება თქვენს კლიენტებს', 'Подходит вашим клиентам'],
++  ['View apartment', 'ბინის ნახვა', 'Посмотреть квартиру'],
+   ['Back to review', 'მიმოხილვაზე დაბრუნება', 'Вернуться к проверке'],
+ ];
+ 
+diff --git a/src/app/models/client.ts b/src/app/models/client.ts
+index 14be3b0..8cc669b 100644
+--- a/src/app/models/client.ts
++++ b/src/app/models/client.ts
+@@ -43,6 +43,10 @@ export interface ClientNotification {
+   actorName?: string | null;
+   fromStatus?: string | null;
+   toStatus?: string | null;
++  offerId?: number | null;
++  clientId?: number | null;
++  shareWithOtherClients?: boolean;
++  reviewLink?: string | null;
+   createdAt: string;
+   readAt: string | null;
+   savedSearchId: number | null;
+diff --git a/src/app/notification-bell/notification-bell.ts b/src/app/notification-bell/notification-bell.ts
+index 0b14e8d..bae1422 100644
+--- a/src/app/notification-bell/notification-bell.ts
++++ b/src/app/notification-bell/notification-bell.ts
+@@ -146,6 +146,10 @@ export class NotificationBell implements OnInit, OnDestroy {
+       void this.router.navigate(['/crm/leads', item.leadId]);
+       return;
+     }
++    if ((item.type === 'apartment-offer' || item.type === 'apartment-offer-match') && item.offerId) {
++      void this.router.navigate(['/crm/apartment-offers'], { queryParams: { offer: item.offerId } });
++      return;
++    }
+     if (item.type === 'interest-review') {
+       void this.router.navigate(['/crm/interested-clients']);
+       return;
+@@ -196,6 +200,13 @@ export class NotificationBell implements OnInit, OnDestroy {
+       return `${item.actorName || 'A team member'} changed ${item.leadName || 'Lead #' + item.leadId} from ${this.statusLabel(item.fromStatus)} to ${this.statusLabel(item.toStatus)}.`;
+     }
+     const apartment = item.apartment;
++    if (item.type === 'apartment-offer') {
++      const size = apartment?.sizeSquareMeters ? `, ${apartment.sizeSquareMeters} m²` : '';
++      return `New apartment offered to client #${item.clientId}: ${apartment?.district || 'Tbilisi'}, ${apartment?.bedrooms ?? 0} bedrooms${size}. Sharing with other clients: ${item.shareWithOtherClients ? 'on' : 'off'}.`;
++    }
++    if (item.type === 'apartment-offer-match') {
++      return `An approved apartment in ${apartment?.district || 'Tbilisi'} fits your client #${item.clientId}.`;
++    }
+     if (item.type === 'interest-review') {
+       return `A client's search matches your listing in ${apartment?.district || 'Tbilisi'}. Check the client before the owner is told.`;
+     }
+diff --git a/src/app/services/apartment-offer.service.ts b/src/app/services/apartment-offer.service.ts
+new file mode 100644
+index 0000000..9b88e64
+--- /dev/null
++++ b/src/app/services/apartment-offer.service.ts
+@@ -0,0 +1,58 @@
++import { Injectable } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { API_URL } from '../utils/api-config';
++
++export type OfferStatus = 'pending' | 'approved' | 'rejected';
++
++export interface ApartmentOfferReview {
++  id: number;
++  clientId: number;
++  status: OfferStatus;
++  shareWithOtherClients: boolean;
++  createdAt: string;
++  reviewedAt: string | null;
++  isNew: boolean;
++  submitter: { name: string | null; phone: string | null };
++  matchedClientIds: number[];
++  apartment: {
++    id: number;
++    title: string;
++    price: number;
++    district: string;
++    street: string;
++    bedrooms: number;
++    sizeSquareMeters: number;
++    isApproved: boolean;
++    imageUrl: string | null;
++  };
++}
++
++export interface ApartmentOfferMatchItem {
++  id: number;
++  apartmentOfferId: number;
++  clientId: number;
++  createdAt: string;
++  apartment: Omit<ApartmentOfferReview['apartment'], 'imageUrl'>;
++}
++
++@Injectable({ providedIn: 'root' })
++export class ApartmentOfferService {
++  private url = `${API_URL}/apartment-offers`;
++  constructor(private http: HttpClient) {}
++
++  submit(clientId: number, apartmentId: number, shareWithOtherClients: boolean) {
++    return this.http.post<{ id: number; status: OfferStatus }>(this.url, { clientId, apartmentId, shareWithOtherClients });
++  }
++  reviews(status: OfferStatus) {
++    return this.http.get<ApartmentOfferReview[]>(this.url, { params: { status } });
++  }
++  matches() {
++    return this.http.get<ApartmentOfferMatchItem[]>(`${this.url}/matches`);
++  }
++  approve(id: number) {
++    return this.http.post<{ status: OfferStatus; matchedClients: number }>(`${this.url}/${id}/approve`, {});
++  }
++  reject(id: number) {
++    return this.http.post<{ status: OfferStatus; matchedClients: number }>(`${this.url}/${id}/reject`, {});
++  }
++}
