@@ -381,6 +381,8 @@ const RUSSIAN_TRANSLATIONS = new Map<string, string>([
   ['fits your life.', 'подходит вашей жизни.'],
   ['feels like you.', 'подходит именно вам.'],
   ['Find My Match', 'Найти мой вариант'],
+  ['Modern apartment', 'Современная квартира'],
+  ['Vintage apartment', 'Винтажная квартира'],
   ['Near my office', 'Рядом с моим офисом'],
   ['Public transport (bus stop)', 'Общественный транспорт (автобусная остановка)'],
   ['Children\'s or sports playground', 'Детская или спортивная площадка'],

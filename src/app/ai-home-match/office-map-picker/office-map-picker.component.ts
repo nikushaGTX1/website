@@ -1,5 +1,6 @@
 import { AfterViewInit, Component, ElementRef, EventEmitter, Input, NgZone, OnDestroy, Output, ViewChild } from '@angular/core';
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader';
+import { geocodeCached } from '../../maps/services/geocode-cache';
 
 /** Tbilisi centre, used until the client marks their office. */
 const TBILISI = { lat: 41.7151, lng: 44.8271 };
@@ -59,7 +60,6 @@ export class OfficeMapPickerComponent implements AfterViewInit, OnDestroy {
   searching = false;
   notFound = false;
   private map?: google.maps.Map;
-  private geocoder?: google.maps.Geocoder;
   private marker?: google.maps.Marker;
   private listener?: google.maps.MapsEventListener;
 
@@ -113,11 +113,10 @@ export class OfficeMapPickerComponent implements AfterViewInit, OnDestroy {
     this.searching = true;
     this.notFound = false;
     try {
-      const { Geocoder } = (await importLibrary('geocoding')) as google.maps.GeocodingLibrary;
-      this.geocoder ??= new Geocoder();
-      const { results } = await this.geocoder.geocode({ address: query, region: 'ge', bounds: { north: 41.85, south: 41.6, east: 45.0, west: 44.65 } });
-      const location = results[0]?.geometry.location;
-      this.zone.run(() => (location ? this.choose({ lat: location.lat(), lng: location.lng() }) : (this.notFound = true)));
+      // Shared cache: the same address is looked up once per browser (30 days); the point is
+      // then saved in the client's profile and matching only reads it.
+      const hit = await geocodeCached({ address: query, region: 'ge', bounds: { north: 41.85, south: 41.6, east: 45.0, west: 44.65 } });
+      this.zone.run(() => (hit ? this.choose({ lat: hit.lat, lng: hit.lng }) : (this.notFound = true)));
     } catch {
       this.zone.run(() => (this.notFound = true));
     } finally {

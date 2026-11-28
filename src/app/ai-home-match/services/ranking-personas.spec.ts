@@ -111,11 +111,15 @@ test('no double counting: a ranked priority replaces the character points for th
   assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['GymNearby', 'ParkNearby'] }), 0);
 });
 
-test('general points: style +15, car parking without weight, metro for metro users, no business +5, no bedroom or resident points', () => {
+test('general points: style +5, car parking without weight, metro for metro users, no business +5, no bedroom or resident points', () => {
   const base = { ...persona, lifestyles: [] as string[], transportation: [] as string[], topPriorities: [] as string[], apartmentStyle: '' as const };
   const apartment = home(42, { apartmentStyle: 'Modern', metroDistanceMinutes: 7, description: dogOk + ' | Parking type: Garage | Parking score: 5' });
-  assert.equal(generalScore(apartment, { ...base, apartmentStyle: 'Modern' }), 15);
+  assert.equal(generalScore(apartment, { ...base, apartmentStyle: 'Modern' }), 5);
   assert.equal(generalScore(apartment, { ...base, apartmentStyle: 'Vintage' }), 0); // no -4 any more
+  // Ranked style: only the priority counts (5 x rank weight), never both.
+  assert.equal(generalScore(apartment, { ...base, apartmentStyle: 'Modern', topPriorities: ['ModernStyle'] }), 0);
+  assert.equal(scorePriority('ModernStyle', apartment, base), 5);
+  assert.equal(scorePriority('VintageStyle', apartment, base), 0);
   assert.equal(generalScore(apartment, { ...base, transportation: ['Car'] }), 5); // garage quality, no multiplier
   assert.equal(generalScore(apartment, { ...base, transportation: ['Car'], topPriorities: ['Parking'] }), 0); // ranked instead
   assert.equal(generalScore(apartment, { ...base, transportation: ['Metro'] }), 4); // 7 min on the scale
@@ -137,6 +141,22 @@ test('office is a normal priority measured from the two map points (no Google re
   const close = home(45, { propertyLatitude: 41.7151, propertyLongitude: 44.7271 }); // ~0.36 km -> ~4 min
   assert.equal(scorePriority('OfficeNearby', close, office), 5);
   assert.equal(generalScore(close, office), 0); // no office points outside the priority
+});
+
+test('neighbourhood by neighbourhood: the nearest district is finished (budget, then points) before the next', () => {
+  const vake = { ...persona, budgetMax: 2000 };
+  // Saburtalo is next to Vake, Gldani far away. Homes in one district share one rank,
+  // whatever their own map points; inside it the budget comes first, then the points.
+  const items = [
+    home(51, { district: 'Gldani', parkDistanceMinutes: 1, gymDistanceMinutes: 1 }),
+    home(52, { district: 'Saburtalo', price: 2200, parkDistanceMinutes: 1, gymDistanceMinutes: 1 }),
+    home(53, { district: 'Saburtalo', price: 1500, parkDistanceMinutes: 17, gymDistanceMinutes: 17, propertyLatitude: 41.79, propertyLongitude: 44.81 }),
+    home(54, { district: 'Vake', price: 2250, parkDistanceMinutes: 18, gymDistanceMinutes: 18 }),
+  ]
+    .map((apartment) => ({ apartment, status: evaluateMandatoryRequirements(apartment, vake, rates).status, score: applyPriorityScoring({ apartment, matchScore: 0 } as HomeMatchResult, vake).rankingScore ?? 0 }))
+    .sort((a, b) => compareMatchOrder(a, b, vake))
+    .map((item) => item.apartment.id);
+  assert.deepEqual(items, [54, 53, 52, 51]);
 });
 
 test('location first: a better-scoring home in another district never passes one in the chosen district', () => {

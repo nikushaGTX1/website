@@ -199,8 +199,17 @@ export class AiHomeMatchPageComponent implements OnDestroy {
   ];
   /** "Near my office" only once the client marked the office (Business professional). */
   get dailyPriorityChoices() {
-    return this.dailyPriorityOptions.filter((option) => option.value !== 'OfficeNearby' || this.officeMarked);
+    const options = this.dailyPriorityOptions.filter((option) => option.value !== 'OfficeNearby' || this.officeMarked);
+    const style = this.profile.apartmentStyle;
+    if (style === 'Modern') return [...options, this.styleOptions.Modern];
+    if (style === 'Vintage') return [...options, this.styleOptions.Vintage];
+    return options;
   }
+  /** The chosen style as a rankable priority (one stable object each, for change detection). */
+  private readonly styleOptions = {
+    Modern: { value: 'ModernStyle', label: 'Modern apartment', icon: 'fa-solid fa-building' },
+    Vintage: { value: 'VintageStyle', label: 'Vintage apartment', icon: 'fa-solid fa-landmark' },
+  };
 
   /** The client marked their office on the map (Business professional, "near my office"). */
   get officeMarked(): boolean {
@@ -1903,6 +1912,10 @@ export class AiHomeMatchPageComponent implements OnDestroy {
       add('Bars and places to go out', 'EntertainmentNearby');
       add('Balcony or terrace', 'BalconyOrTerrace');
     }
+
+    // The style the client chose ("What style do you like?") can be ranked too.
+    if (this.profile.apartmentStyle === 'Modern') add('Modern apartment', 'ModernStyle');
+    if (this.profile.apartmentStyle === 'Vintage') add('Vintage apartment', 'VintageStyle');
 
     // Always offer enough meaningful choices to complete a five-item ranking.
     add('Everyday services (supermarket, pharmacy)', 'EverydayServicesNearby');

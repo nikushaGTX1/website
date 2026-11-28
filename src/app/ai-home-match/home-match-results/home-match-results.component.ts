@@ -217,12 +217,12 @@ export class HomeMatchResultsComponent implements OnChanges {
   private byStatus(status: 'exact' | 'confirm' | 'alternative'): HomeMatchResult[] {
     return this.matches
       .filter((result) => (result.requirement?.status ?? 'exact') === status)
-      .sort(
-        (a, b) =>
-          Number((a.requirement?.overBudgetUsd ?? 0) > 0) -
-            Number((b.requirement?.overBudgetUsd ?? 0) > 0) ||
-          (b.rankingScore ?? b.matchScore) - (a.rankingScore ?? a.matchScore),
-      );
+      // Neighbourhood by neighbourhood (nearest first), budget inside each, then points.
+      .sort((a, b) => compareMatchOrder(
+        { status: a.requirement?.status, apartment: a.apartment, score: a.rankingScore ?? a.matchScore },
+        { status: b.requirement?.status, apartment: b.apartment, score: b.rankingScore ?? b.matchScore },
+        this.profile,
+      ));
   }
   /** Meet every mandatory requirement and need no confirmation. */
   get exactMatches(): HomeMatchResult[] {

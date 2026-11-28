@@ -189,6 +189,14 @@ test('bedrooms are strict: never fewer than requested, at most 3 more', () => {
 
   const several = profile({ bedrooms: 1, bedroomChoices: [1, 2, 4] });
   for (const bedrooms of [1, 3, 7]) assert.equal(bedroomsAllowed(apartment({ bedrooms }), several), true, String(bedrooms));
+
+  // A studio counts as 1 bedroom: a studio request allows studios and up to 4 bedrooms,
+  // and a studio listing fits a 1-bedroom request.
+  const studio = profile({ bedrooms: 0, bedroomChoices: [0] });
+  for (const bedrooms of [0, 1, 4]) assert.equal(bedroomsAllowed(apartment({ bedrooms }), studio), true, String(bedrooms));
+  assert.equal(bedroomsAllowed(apartment({ bedrooms: 5 }), studio), false);
+  assert.equal(bedroomsAllowed(apartment({ bedrooms: 0 }), profile({ bedrooms: 1, bedroomChoices: [1] })), true);
+  assert.equal(bedroomsAllowed(apartment({ bedrooms: 0 }), profile({ bedrooms: 2, bedroomChoices: [2] })), false);
   assert.equal(bedroomsAllowed(apartment({ bedrooms: 8 }), several), false);
 
   // Older saved profiles only had `bedrooms`.

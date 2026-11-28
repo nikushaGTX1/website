@@ -117,11 +117,12 @@ function checkLocation(apartment: HomeMatchApartment, profile: HomeMatchProfile)
 }
 
 function checkBedrooms(apartment: HomeMatchApartment, profile: HomeMatchProfile): Check {
-  const wanted = selectedBedrooms(profile).filter((count) => count > 0);
+  // A studio (0) counts as 1 bedroom, both in the request and in the listing.
+  const wanted = selectedBedrooms(profile).map((count) => Math.max(1, count));
   // Empty = "Let AI decide" or not asked (purchase flow may skip it).
   if (!wanted.length) return 'pass';
   if (apartment.bedrooms === null || apartment.bedrooms === undefined) return 'unknown';
-  const count = Number(apartment.bedrooms);
+  const count = Math.max(1, Number(apartment.bedrooms));
   // Strict: never fewer than requested, at most 3 more (2 requested: 2-5). Same rule in the API (BedroomRule).
   return count >= Math.min(...wanted) && count <= Math.max(...wanted) + 3 ? 'pass' : 'fail';
 }
@@ -387,8 +388,9 @@ export function compareMatchOrder(
 }
 
 /**
- * Location is the first priority: homes in the districts (or map area) the client chose come
- * before ones whose area is unknown, then everything else. Also applies with a flexible location.
+ * Location is the first sort key: homes in the districts (or map area) the client chose, then
+ * ones whose area is unknown, then the other neighbourhoods from the nearest outwards. Inside
+ * each neighbourhood the budget comes next (compareMatchOrder), then the points.
  */
 export function locationRank(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
   const check = checkLocation(apartment, { ...profile, locationFlexible: false });
@@ -409,9 +411,16 @@ const DISTRICT_CENTRES: Record<string, [number, number]> = {
   samgori: [41.6925, 44.8645], ortachala: [41.6815, 44.8215], lisi: [41.7395, 44.7215], nutsubidze: [41.7215, 44.7305],
 };
 
+/**
+ * How far the listing's neighbourhood is from the chosen ones, measured between district
+ * centres, so every home in one district shares the same rank: Velven Match finishes one
+ * neighbourhood (budget, then points) before the next one starts. A listing whose district is
+ * not on the map uses its own map point.
+ */
 function distanceToChosenDistricts(apartment: HomeMatchApartment, profile: HomeMatchProfile): number | undefined {
-  const lat = Number(apartment.propertyLatitude ?? apartment.latitude);
-  const lng = Number(apartment.propertyLongitude ?? apartment.longitude);
+  const own = DISTRICT_CENTRES[normalizeDistrict(apartment.district)];
+  const lat = own ? own[0] : Number(apartment.propertyLatitude ?? apartment.latitude);
+  const lng = own ? own[1] : Number(apartment.propertyLongitude ?? apartment.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || (!lat && !lng)) return undefined;
   const centres = profile.districts
     .filter((d) => d !== 'SelectOnMap')

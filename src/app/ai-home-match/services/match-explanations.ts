@@ -106,6 +106,8 @@ export function explainHomeMatch(
     ModernMaintainedBuilding: ['Modern, well-kept building', 'fa-building'],
     IsolatedBedrooms: ['Separate bedrooms', 'fa-door-closed'],
     AwayFromNightlife: ['Away from nightlife', 'fa-moon'],
+    ModernStyle: ['Your style of home', 'fa-couch'],
+    VintageStyle: ['Your style of home', 'fa-couch'],
   };
   for (const code of rankedPriorities(p)) {
     switch (code) {

@@ -31,7 +31,12 @@ const PRIORITY_LABELS: Record<string, string> = {
   EntertainmentNearby: 'Bars and places to go out',
   Parking: 'Parking',
   QuietStreet: 'Quiet street',
+  ModernStyle: 'Modern apartment',
+  VintageStyle: 'Vintage apartment',
 };
+
+/** The style priority for each style answer ("What style do you like?"). */
+export const STYLE_PRIORITY: Record<string, string> = { Modern: 'ModernStyle', Vintage: 'VintageStyle' };
 
 /**
  * Priorities measured as a walk. They are "matched" for the bonus only within 5 minutes;
@@ -245,6 +250,10 @@ export function scorePriority(priority: string, apartment: HomeMatchApartment, p
       return yes(hasTag(apartment, 'Isolated bedrooms'));
     case 'AwayFromNightlife':
       return yes(hasTag(apartment, 'Away from nightlife') || apartment.isQuietStreet);
+    case 'ModernStyle':
+      return yes(normalizeApartmentStyle(apartment.apartmentStyle) === 'Modern');
+    case 'VintageStyle':
+      return yes(normalizeApartmentStyle(apartment.apartmentStyle) === 'Vintage');
     default:
       return 0;
   }
@@ -279,9 +288,11 @@ export function generalScore(apartment: HomeMatchApartment, profile: HomeMatchPr
   const transport = new Set(profile.transportation);
   let points = 0;
 
-  // Style the client chose (Modern or Vintage) and the listing has: +15.
-  if (profile.apartmentStyle === 'Modern' || profile.apartmentStyle === 'Vintage') {
-    if (normalizeApartmentStyle(apartment.apartmentStyle) === profile.apartmentStyle) points += 15;
+  // Style the client chose (Modern or Vintage) and the listing has: +5, unless the client
+  // ranked it as a priority (then only the priority counts, with its rank weight).
+  const stylePriority = STYLE_PRIORITY[profile.apartmentStyle || ''];
+  if (stylePriority && !ranked.has(stylePriority) && normalizeApartmentStyle(apartment.apartmentStyle) === profile.apartmentStyle) {
+    points += 5;
   }
 
   // Car: the parking's own quality points (garage 5, private yard 4, barrier yard 3...), no weight.

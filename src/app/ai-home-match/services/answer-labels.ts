@@ -96,6 +96,8 @@ const ANSWER_LABELS: Record<string, string> = {
   EverydayServicesNearby: 'Everyday services (supermarket, pharmacy)',
   CafesNearby: 'Cafés, restaurants and meeting places',
   EntertainmentNearby: 'Bars and places to go out',
+  ModernStyle: 'Modern apartment',
+  VintageStyle: 'Vintage apartment',
   Workspace: 'Workspace',
   Parking: 'Parking',
   QuietStreet: 'Quiet street',
