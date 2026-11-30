@@ -79,11 +79,24 @@ export class SeoService {
     @Inject(DOCUMENT) private readonly document: Document,
   ) {}
 
+  /**
+   * Pages viewed since the app loaded. On the first one the server (server.mjs) already wrote
+   * the right robots tag and canonical link (including ?lang= versions and 404 noindex), and
+   * that is the page Google crawls: the browser must not overwrite them with its own guess.
+   */
+  private navigations = 0;
+
   start(): void {
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
-      .subscribe((event) => this.update(event.urlAfterRedirects));
-    this.update(this.router.url);
+      .subscribe((event) => {
+        this.navigations++;
+        this.update(event.urlAfterRedirects);
+      });
+  }
+
+  private get serverPage(): boolean {
+    return this.navigations <= 1;
   }
 
   updateApartment(apartment: { id: number; title?: string; description?: string }): void {
@@ -96,7 +109,7 @@ export class SeoService {
 
     this.title.setTitle(`${title} | Velven`);
     this.setMeta('name', 'description', description);
-    this.setMeta('name', 'robots', 'index, follow, max-image-preview:large');
+    if (!this.serverPage) this.setMeta('name', 'robots', 'index, follow, max-image-preview:large');
     this.setMeta('property', 'og:type', 'product');
     this.setMeta('property', 'og:title', `${title} | Velven`);
     this.setMeta('property', 'og:description', description);
@@ -127,7 +140,7 @@ export class SeoService {
 
     this.title.setTitle(title);
     this.setMeta('name', 'description', description);
-    this.setMeta('name', 'robots', 'index, follow, max-image-preview:large');
+    if (!this.serverPage) this.setMeta('name', 'robots', 'index, follow, max-image-preview:large');
     this.setMeta('property', 'og:type', 'profile');
     this.setMeta('property', 'og:title', title);
     this.setMeta('property', 'og:description', description);
@@ -142,14 +155,14 @@ export class SeoService {
   private update(rawUrl: string): void {
     const path = rawUrl.split('?')[0].replace(/\/+$/, '') || '/main';
     const isApartment = /^\/apartments\/[^/]+$/.test(path);
-    const reservedShortPath = /^\/(?:register|discover|clients|main|ExploreProperty|property|find-my-home|ai-home-match|about|services|apartment-detail|agent-profile|login|blog|upload-apartment|admin|crm|my-profile|my-listings|saved-listings|premium|balance|payment-methods|my-business)$/i.test(path);
+    const reservedShortPath = /^\/(?:register|discover|clients|main|ExploreProperty|property|find-my-home|ai-home-match|about|services|careers|play|apartment-detail|agent-profile|login|blog|upload-apartment|submit-apartment|admin|crm|my-profile|my-listings|saved-listings|premium|balance|payment-methods|my-business|my-viewings|my-reviews|my-coupons|interested-clients)$/i.test(path);
     const isShortQuestionnaire =
       /^\/(?:agent-)?[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(path) && !reservedShortPath;
     const isQuestionnaire =
       /^\/(?:crm-questioner|questions)\/(?:agent-)?[a-z0-9-]+$/i.test(path) ||
       isShortQuestionnaire;
     const isPrivate =
-      /^\/(admin|crm(?:\/|$)|crm-questioner(?:\/|$)|questions(?:\/|$)|my-profile|my-listings|saved-listings|upload-apartment|login|premium|balance|payment-methods|my-business)/.test(
+      /^\/(submit-apartment|admin|crm(?:\/|$)|crm-questioner(?:\/|$)|questions(?:\/|$)|owner(?:\/|$)|m\/|my-profile|my-listings|saved-listings|upload-apartment|login|register|discover|premium|balance|payment-methods|my-business|my-viewings|my-reviews|my-coupons|interested-clients|property$|apartment-detail$)/.test(
         path,
       );
     const page =
@@ -180,7 +193,7 @@ export class SeoService {
 
     this.title.setTitle(page.title);
     this.setMeta('name', 'description', page.description);
-    this.setMeta('name', 'robots', robots);
+    if (!this.serverPage) this.setMeta('name', 'robots', robots);
     this.setMeta('property', 'og:title', page.title);
     this.setMeta('property', 'og:description', page.description);
     this.setMeta('property', 'og:url', canonicalUrl);
@@ -204,6 +217,7 @@ export class SeoService {
   }
 
   private setCanonical(url: string): void {
+    if (this.serverPage) return;
     let link = this.document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!link) {
       link = this.document.createElement('link');
