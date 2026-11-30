@@ -148,6 +148,9 @@
       <i class="fa-solid" [ngClass]="kind === 'exact' ? 'fa-circle-check' : kind === 'confirm' ? 'fa-circle-info' : kind === 'cheaper' ? 'fa-tags' : kind === 'nearby' ? 'fa-map-location-dot' : 'fa-triangle-exclamation'" aria-hidden="true"></i>
       <span>{{ cardHeadline(kind, matchIndex) }}</span>
     </div>
+    <p class="mc-saving-badge" *ngIf="savingBadge(result) as badge">
+      <i class="fa-solid fa-tag" aria-hidden="true"></i><span>{{ badge }}</span>
+    </p>
     <p class="mc-budget-note" *ngIf="budgetNote(result) as note" role="note">
       <i class="fa-solid fa-coins" aria-hidden="true"></i><span>{{ note }}</span>
     </p>

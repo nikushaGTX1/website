@@ -1003,6 +1003,7 @@ h1 {
 }
 
 /* Over the budget (still inside the allowed excess): how it compares, in one line. */
+.mc-saving-badge { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 16px; background: #e7f7ee; color: #146c3c; font-size: 13px; font-weight: 700; line-height: 1.4; }
 .mc-budget-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 16px; background: #fff6e0; color: #7a5200; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .mc-budget-note i { flex: none; }
 

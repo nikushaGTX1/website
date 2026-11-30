@@ -15,7 +15,8 @@ import { EMPTY_HOME_MATCH_PROFILE, HomeMatchProfile } from '../ai-home-match/mod
 import { HomeMatchResult } from '../ai-home-match/models/home-match-result';
 import { HomeMatchService } from '../ai-home-match/services/home-match.service';
 import { answerLabel, answerList, bedroomsLabel } from '../ai-home-match/services/answer-labels';
-import { compareCheaperFits, compareMatchOrder, evaluateMandatoryRequirements, isCheaperFit, isNeighbourhoodFit, selectedPets } from '../ai-home-match/services/mandatory-requirements';
+import { budgetRangeUsd, compareCheaperFits, compareMatchOrder, evaluateMandatoryRequirements, formatBudgetAmount, fromUsd, isCheaperFit, isNeighbourhoodFit, selectedPets } from '../ai-home-match/services/mandatory-requirements';
+import { cheaperThanBudgetUsd } from '../ai-home-match/services/match-ranking';
 import { hasPrivateParking, rankedPriorities } from '../ai-home-match/services/priority-scoring';
 import type { HomeMatchApartment } from '../ai-home-match/models/home-match-result';
 import { ApartmentService } from '../services/apartment.service';
@@ -48,6 +49,8 @@ interface DiscoverItem {
   reasons: LifestyleInsight[];
   /** Over the budget: "Matches 3 of your 5 priorities, but exceeds your budget by $120." */
   budgetNote?: string;
+  /** "$400 less than your budget" (4+ priorities matched, cheaper than the maximum). */
+  savingBadge?: string;
 }
 
 /** What the page shows for each saved search. */
@@ -264,6 +267,7 @@ export class Discover implements OnInit, OnDestroy {
         result,
         ...((requirement) => ({
           status: requirement.status,
+          confirmations: requirement.confirmations,
           // "Cheaper homes that fit your priorities", as on the Velven Match results page.
           cheaper: isCheaperFit(requirement, result.satisfiedPriorityCount, profile),
           nearby: isNeighbourhoodFit(requirement),
@@ -280,8 +284,8 @@ export class Discover implements OnInit, OnDestroy {
       .sort((a, b) => (Number(a.cheaper) * 2 + Number(a.nearby)) - (Number(b.cheaper) * 2 + Number(b.nearby)) || (a.cheaper
         ? compareCheaperFits(a.result, b.result)
         : compareMatchOrder(
-            { status: a.status, apartment: a.result.apartment, score: a.result.rankingScore ?? a.result.matchScore ?? 0 },
-            { status: b.status, apartment: b.result.apartment, score: b.result.rankingScore ?? b.result.matchScore ?? 0 },
+            { status: a.status, apartment: a.result.apartment, score: a.result.rankingScore ?? a.result.matchScore ?? 0, confirmations: a.confirmations },
+            { status: b.status, apartment: b.result.apartment, score: b.result.rankingScore ?? b.result.matchScore ?? 0, confirmations: b.confirmations },
             profile,
           )))
       .map(({ result, petsUnconfirmed, availableFrom, cheaper, nearby }, order): DiscoverItem | null => {
@@ -300,6 +304,7 @@ export class Discover implements OnInit, OnDestroy {
           matchedAt: record?.matchedAt,
           // Same "Why it fits" as the property page: pets, then ranked priorities, then lifestyle.
           reasons: explainHomeMatch(result.apartment, profile).slice(0, 3),
+          savingBadge: this.savingBadge(result, profile),
           budgetNote: nearby
             ? 'In a nearby neighbourhood; everything else fits.'
             : cheaper
@@ -310,6 +315,14 @@ export class Discover implements OnInit, OnDestroy {
         };
       })
       .filter((item): item is DiscoverItem => !!item);
+  }
+
+  /** "$400 less than your budget": 4+ ranked priorities matched and cheaper than the maximum. */
+  private savingBadge(result: HomeMatchResult, profile: HomeMatchProfile): string {
+    const { max } = budgetRangeUsd(profile, this.currency.rates);
+    const saving = cheaperThanBudgetUsd(Number(result.apartment.price), max, result.matchedPriorityCount ?? 0, rankedPriorities(profile).length);
+    if (!saving) return '';
+    return formatBudgetAmount(fromUsd(saving, profile.currency, this.currency.rates), profile.currency) + ' less than your budget';
   }
 
   // ---------- Lists ----------

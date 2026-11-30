@@ -21,8 +21,11 @@ import {
   everydayServicesMinutes,
 } from '../services/priority-scoring';
 import { answerLabel, answerList, bedroomsLabel } from '../services/answer-labels';
+import { cheaperThanBudgetUsd } from '../services/match-ranking';
 import {
   evaluateMandatoryRequirements,
+  budgetRangeUsd,
+  fromUsd,
   petListLabel,
   compareMatchOrder,
   compareCheaperFits,
@@ -223,8 +226,8 @@ export class HomeMatchResultsComponent implements OnChanges {
       .filter((result) => (result.requirement?.status ?? 'exact') === status)
       // Neighbourhood by neighbourhood (nearest first), budget inside each, then points.
       .sort((a, b) => compareMatchOrder(
-        { status: a.requirement?.status, apartment: a.apartment, score: a.rankingScore ?? a.matchScore },
-        { status: b.requirement?.status, apartment: b.apartment, score: b.rankingScore ?? b.matchScore },
+        { status: a.requirement?.status, apartment: a.apartment, score: a.rankingScore ?? a.matchScore, confirmations: a.requirement?.confirmations },
+        { status: b.requirement?.status, apartment: b.apartment, score: b.rankingScore ?? b.matchScore, confirmations: b.requirement?.confirmations },
         this.profile,
       ));
   }
@@ -317,8 +320,8 @@ export class HomeMatchResultsComponent implements OnChanges {
   get rankedMatches(): HomeMatchResult[] {
     return this.matches.filter(result => result.requirement?.status !== 'alternative')
       .sort((a, b) => compareMatchOrder(
-        { status: a.requirement?.status, apartment: a.apartment, score: a.rankingScore ?? a.matchScore },
-        { status: b.requirement?.status, apartment: b.apartment, score: b.rankingScore ?? b.matchScore },
+        { status: a.requirement?.status, apartment: a.apartment, score: a.rankingScore ?? a.matchScore, confirmations: a.requirement?.confirmations },
+        { status: b.requirement?.status, apartment: b.apartment, score: b.rankingScore ?? b.matchScore, confirmations: b.requirement?.confirmations },
         this.profile,
       ));
   }
@@ -492,6 +495,17 @@ export class HomeMatchResultsComponent implements OnChanges {
   }
 
   /** Over-budget homes: "Matches 3 of your 5 priorities, but exceeds your budget by $120." */
+  /**
+   * "$400 less than your budget": homes matching 4+ ranked priorities that cost less than the
+   * maximum budget (match-ranking.ts). Empty when there is nothing to show.
+   */
+  savingBadge(result: HomeMatchResult): string {
+    const { max } = budgetRangeUsd(this.profile, this.currency.rates);
+    const saving = cheaperThanBudgetUsd(Number(result.apartment.price), max, result.matchedPriorityCount ?? 0, rankedPriorities(this.profile).length);
+    if (!saving) return '';
+    return `${formatBudgetAmount(fromUsd(saving, this.profile.currency, this.currency.rates), this.profile.currency)} less than your budget`;
+  }
+
   budgetNote(result: HomeMatchResult): string {
     const excess = result.budgetExcessUsd ?? 0;
     if (excess <= 0) return '';

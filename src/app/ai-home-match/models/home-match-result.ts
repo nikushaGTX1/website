@@ -102,6 +102,8 @@ export interface HomeMatchResult {
   priorityCoverageBonus?: number;
   /** Ranked priorities this home scores on (card: "Matches 3 of your 5 priorities"). */
   satisfiedPriorityCount?: number;
+  /** Ranked priorities fully matched (walk <= 8 min, or the feature is there): 0-5. */
+  matchedPriorityCount?: number;
   /** Dollars above the client's maximum (0 inside the budget). */
   budgetExcessUsd?: number;
   matchLabel?: string;

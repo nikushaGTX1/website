@@ -4,12 +4,13 @@ import { HomeMatchApartment, HomeMatchResult } from '../models/home-match-result
 import { listedUniversityMinutes } from '../../utils/universities';
 import { budgetRangeUsd } from './mandatory-requirements';
 import { parkingTypeLabel } from '../../utils/parking-cost';
+import { distanceMatched, distancePoints, overBudgetPenalty } from './match-ranking';
 
 /**
  * Velven Match scoring. One distance scale for everything (walkingDistanceScore), the client's
  * ranked priorities times their rank weight, general points for answers that are not ranked
  * (never for a feature a ranked priority already scores), and a bonus when several priorities
- * are met within a 5-minute walk. Price, neighbourhood and bedrooms are not points: they are
+ * are met within an 8-minute walk. Price, neighbourhood and bedrooms are not points: they are
  * filters and sort keys (mandatory-requirements.ts, compareMatchOrder). All walking times are
  * the ones saved at upload (server, Google Routes); Velven Match never calls Google.
  */
@@ -40,7 +41,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 export const STYLE_PRIORITY: Record<string, string> = { Modern: 'ModernStyle', Vintage: 'VintageStyle' };
 
 /**
- * Priorities measured as a walk. They are "matched" for the bonus only within 5 minutes;
+ * Priorities measured as a walk. They are "matched" only within 8 minutes (match-ranking.config.ts);
  * every other priority (balcony, parking, quiet street...) is matched when it is true.
  */
 const DISTANCE_PRIORITIES = new Set([
@@ -80,17 +81,11 @@ export function hasWorkspace(apartment: HomeMatchApartment, profile?: Pick<HomeM
 }
 
 /**
- * The one distance scale used everywhere (priorities and general points alike):
- * 0-5 min 5 · 6-8 min 4 · 9-12 min 3 · 13-15 min 2 · 16-18 min 1 · farther or unknown 0.
+ * The one distance scale used everywhere (priorities and general points alike), from
+ * match-ranking.config.ts: 0-3 min 5 · 4-8 min 4 · 9-12 min 3 · 13-15 min 2 · 16-18 min 1 · farther or unknown 0.
  */
 export function walkingDistanceScore(minutes?: number): number {
-  if (minutes === undefined || minutes < 0) return 0;
-  if (minutes <= 5) return 5;
-  if (minutes <= 8) return 4;
-  if (minutes <= 12) return 3;
-  if (minutes <= 15) return 2;
-  if (minutes <= 18) return 1;
-  return 0;
+  return distancePoints(minutes);
 }
 
 export function parkingScore(apartment: HomeMatchApartment): number {
@@ -266,16 +261,18 @@ export function scorePriority(priority: string, apartment: HomeMatchApartment, p
 }
 
 /**
- * Matched for the priority bonus: a walk of 5 minutes or less, or (for priorities that are
- * not a distance) the feature is there. A 12-minute park is points, but not a "match".
+ * Matched (priority bonus, discount zone, "$N less" badge): a walk of 8 minutes or less, or (for
+ * priorities that are not a distance) the feature is there. A 12-minute park is points, not a "match".
  */
 function priorityMatched(priority: string, apartment: HomeMatchApartment, profile: HomeMatchProfile): boolean {
-  if (DISTANCE_PRIORITIES.has(priority)) {
-    const minutes = priorityMinutes(priority, apartment, profile);
-    return minutes !== undefined && minutes <= 5;
-  }
+  if (DISTANCE_PRIORITIES.has(priority)) return distanceMatched(priorityMinutes(priority, apartment, profile));
   if (priority === 'Parking') return parkingScore(apartment) === 5;
   return scorePriority(priority, apartment, profile) > 0;
+}
+
+/** How many of the client's ranked priorities (up to 5) this home matches. */
+export function matchedPriorityCount(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
+  return rankedPriorities(profile).filter((priority) => priorityMatched(priority, apartment, profile)).length;
 }
 
 /** +3 / +6 / +10 / +15 when 2 / 3 / 4 / 5 ranked priorities are matched. */
@@ -360,17 +357,17 @@ export function budgetExcessUsd(apartment: HomeMatchApartment, profile: HomeMatc
   return Math.max(0, Math.round(price - max));
 }
 
-/** Progressive over-budget penalty for the ranking: 5 points per started $50 ($50: 5, $250: 25). */
+/** Progressive over-budget penalty (match-ranking.config.ts): 5 points per started $50 ($50: 5, $250: 25). */
 export function budgetExcessPenalty(excessUsd: number): number {
-  return excessUsd > 0 ? Math.ceil(excessUsd / 50) * 5 : 0;
+  return overBudgetPenalty(excessUsd);
 }
 
 /**
- * Velven Match ranking score. Strict filters (deal type, budget excess, bedrooms, pets) and the
- * order by neighbourhood and budget come first (compareMatchOrder); this orders homes inside them:
+ * Velven Match ranking score. Strict filters (deal type, budget cap, bedrooms, pets) and the order
+ * by neighbourhood come first (compareMatchOrder); inside a neighbourhood this score decides:
  *   priorities   0-5 points from the distance scale x rank weight 5/4/3/2/1     (0-75)
  *   general      answers that are not ranked, no weight, never double-counted
- *   bonus        +3/+6/+10/+15 when 2/3/4/5 priorities are matched (walk <= 5 min or the feature is there)
+ *   bonus        +3/+6/+10/+15 when 2/3/4/5 priorities are matched (walk <= 8 min or the feature is there)
  *   over budget  minus 5 points per started $50 above the maximum
  */
 export function applyPriorityScoring(result: HomeMatchResult, profile: HomeMatchProfile): HomeMatchResult {
@@ -398,6 +395,8 @@ export function applyPriorityScoring(result: HomeMatchResult, profile: HomeMatch
     priorityCoverageBonus: coverageBonus,
     // For the card: "Matches 3 of your 5 priorities, but exceeds your budget by $120."
     satisfiedPriorityCount: rawScores.filter((score) => score > 0).length,
+    // Discount zone and "$N less than your budget" badge (match-ranking.ts).
+    matchedPriorityCount: matched,
     budgetExcessUsd: excess,
   };
 }

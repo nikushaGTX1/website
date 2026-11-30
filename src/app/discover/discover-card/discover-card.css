@@ -620,4 +620,5 @@ h3 {
 .card-foot .react-btn.dislike.on:hover { background: #2f2b38; color: #fff; }
 
 /* Over the budget: how it compares, in one line. */
+.saving-badge { display: inline-flex; align-items: center; gap: 7px; margin: 10px 0 0; padding: 6px 12px; border-radius: 999px; background: #e7f7ee; color: #146c3c; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
 .budget-note { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff6e0; color: #7a5200; font-size: 12.5px; font-weight: 600; line-height: 1.4; }

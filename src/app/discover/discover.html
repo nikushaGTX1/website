@@ -148,6 +148,7 @@
               [searchName]="searchName(item)"
               [reasons]="item.reasons"
               [budgetNote]="item.budgetNote || ''"
+              [savingBadge]="item.savingBadge || ''"
               [matched]="true"
               [searchId]="item.searchId"
               (opened)="onOpened($event)"
@@ -182,6 +183,7 @@
               [searchName]="searchName(item)"
               [reasons]="item.reasons"
               [budgetNote]="item.budgetNote || ''"
+              [savingBadge]="item.savingBadge || ''"
               [matched]="true"
               [searchId]="item.searchId"
               (opened)="onOpened($event)"
@@ -246,6 +248,7 @@
                 [availableFrom]="match.availableFrom || ''"
                 [reasons]="match.reasons"
                 [budgetNote]="match.budgetNote || ''"
+                [savingBadge]="match.savingBadge || ''"
                 [searchId]="match.searchId"
                 (opened)="onOpened($event)"
               ></app-discover-card>

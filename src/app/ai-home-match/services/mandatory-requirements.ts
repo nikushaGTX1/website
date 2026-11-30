@@ -2,6 +2,8 @@ import { DogSize, HomeMatchProfile, PetKind } from '../models/home-match-profile
 import { listingHomeType, wantedHomeTypes } from '../../utils/listing-home-type';
 import { HomeMatchApartment } from '../models/home-match-result';
 import { answerLabel, selectedBedrooms } from './answer-labels';
+import { inDiscountZone, overBudgetCapUsd } from './match-ranking';
+import { matchedPriorityCount, rankedPriorities } from './priority-scoring';
 
 /**
  * Velven Match pipeline:
@@ -301,7 +303,8 @@ export const DEFAULT_BUDGET_RATES: BudgetRates = { usdGel: 2.7, usdEur: 0.92 };
  * (RentalBudgetPolicy).
  */
 export function budgetExcessLimitUsd(maxUsd: number): number {
-  return maxUsd >= 2000 ? 300 : maxUsd >= 1000 ? 200 : 150;
+  // Editable in match-ranking.config.ts (overBudget.cap).
+  return overBudgetCapUsd(maxUsd);
 }
 
 /** Highest price (USD) Velven Match may show for a maximum budget (USD). Rentals only. */
@@ -368,28 +371,37 @@ export function selectedPets(profile: HomeMatchProfile): PetKind[] {
 
 export type PetPermission = 'allowed' | 'prohibited' | 'unconfirmed';
 
-/** Confirmed pet-friendly rentals come before listings whose pet policy needs checking. */
 /**
- * One order for Velven Match results and Velven Discover, so both list the same homes in
- * the same sequence: fully matching homes first, then ones with a detail to confirm; inside
- * each group, homes whose pet policy is unconfirmed go last; then the best lifestyle fit.
+ * One order for Velven Match results and Velven Discover, so both list the same homes in the
+ * same sequence:
+ *   1. neighbourhood: the chosen one, then the others from the nearest outwards
+ *   2. fully matching homes, then ones with a detail to confirm with the owner (a price above the
+ *      maximum is not such a detail: the price penalty in the score handles it)
+ *   3. homes whose pet policy is unconfirmed last, then availability
+ *   4. the ranking score: priority and lifestyle points minus the over-budget penalty, so a home
+ *      that matches well beats one that only fits the budget (match-ranking.ts).
  */
 export function compareMatchOrder(
-  a: { status?: RequirementStatus; apartment: HomeMatchApartment; score: number },
-  b: { status?: RequirementStatus; apartment: HomeMatchApartment; score: number },
+  a: { status?: RequirementStatus; apartment: HomeMatchApartment; score: number; confirmations?: string[] },
+  b: { status?: RequirementStatus; apartment: HomeMatchApartment; score: number; confirmations?: string[] },
   profile: HomeMatchProfile,
 ): number {
-  const group = (status?: RequirementStatus) => (status === 'confirm' ? 1 : status === 'alternative' ? 2 : 0);
+  const group = (item: typeof a) => {
+    if (item.status === 'alternative') return 2;
+    if (item.status !== 'confirm') return 0;
+    // Only "above your maximum" to note: same group as the exact matches.
+    return item.confirmations && item.confirmations.every((note) => note.startsWith('Budget:')) ? 0 : 1;
+  };
   return (
     // The chosen neighbourhood is the strictest order: a high score never lifts a home from a
-    // farther district above a suitable one in the chosen district. Then inside the budget
-    // before over it, then everything else.
+    // farther district above a suitable one in the chosen district.
     locationRank(a.apartment, profile) - locationRank(b.apartment, profile) ||
-    group(a.status) - group(b.status) ||
-    budgetRank(a.apartment, profile) - budgetRank(b.apartment, profile) ||
+    group(a) - group(b) ||
     petConfirmationRank(a.apartment, profile) - petConfirmationRank(b.apartment, profile) ||
     availabilityRank(a.apartment, profile) - availabilityRank(b.apartment, profile) ||
-    b.score - a.score
+    b.score - a.score ||
+    // Same fit: the cheaper home first.
+    (Number(a.apartment.price) || 0) - (Number(b.apartment.price) || 0)
   );
 }
 
@@ -643,7 +655,11 @@ export function evaluateMandatoryRequirements(
   const budget = budgetRangeUsd(profile, rates);
   const money = (usd: number) => formatBudgetAmount(fromUsd(usd, profile.currency, rates), profile.currency);
   let overBudgetUsd = 0;
-  if (price > 0 && budget.min !== null && price < budget.min) {
+  // Discount zone: cheaper than the minimum, but well matched (4 of 5 or all 5 ranked priorities) and costs at
+  // least the floor for the budget (match-ranking.config.ts): shown as a match.
+  const discounted = price > 0 && budget.min !== null && price < budget.min &&
+    inDiscountZone(price, budget.min, budget.max, matchedPriorityCount(apartment, profile), rankedPriorities(profile).length);
+  if (price > 0 && budget.min !== null && price < budget.min && !discounted) {
     mismatches.push(
       `Budget: ${money(price)} is below your minimum of ${formatBudgetAmount(Number(profile.budgetMin), profile.currency)}`,
     );
