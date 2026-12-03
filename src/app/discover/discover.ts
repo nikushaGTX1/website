@@ -15,7 +15,7 @@ import { EMPTY_HOME_MATCH_PROFILE, HomeMatchProfile } from '../ai-home-match/mod
 import { HomeMatchResult } from '../ai-home-match/models/home-match-result';
 import { HomeMatchService } from '../ai-home-match/services/home-match.service';
 import { answerLabel, answerList, bedroomsLabel } from '../ai-home-match/services/answer-labels';
-import { budgetRangeUsd, compareCheaperFits, compareMatchOrder, evaluateMandatoryRequirements, formatBudgetAmount, fromUsd, isCheaperFit, isNeighbourhoodFit, selectedPets } from '../ai-home-match/services/mandatory-requirements';
+import { budgetRangeUsd, compareMatchOrder, evaluateMandatoryRequirements, formatBudgetAmount, fromUsd, isNeighbourhoodFit, selectedPets } from '../ai-home-match/services/mandatory-requirements';
 import { cheaperThanBudgetUsd, specifiedBudgetUsd } from '../ai-home-match/services/match-ranking';
 import { hasPrivateParking, rankedPriorities } from '../ai-home-match/services/priority-scoring';
 import type { HomeMatchApartment } from '../ai-home-match/models/home-match-result';
@@ -268,8 +268,6 @@ export class Discover implements OnInit, OnDestroy {
         ...((requirement) => ({
           status: requirement.status,
           confirmations: requirement.confirmations,
-          // "Cheaper homes that fit your priorities", as on the Velven Match results page.
-          cheaper: isCheaperFit(requirement, result.satisfiedPriorityCount, profile),
           nearby: isNeighbourhoodFit(requirement),
           petsUnconfirmed: requirement.confirmations.some((note) => note.startsWith("Pets:")),
           availableFrom: requirement.confirmations.find((note) => note.startsWith('Available from '))?.slice('Available from '.length),
@@ -277,18 +275,15 @@ export class Discover implements OnInit, OnDestroy {
           evaluateMandatoryRequirements(result.apartment, profile, this.currency.rates),
         ),
       }))
-      // The same homes as Velven Match shows: its matches, then the cheaper homes that fit the
-      // priorities. Other alternatives stay out.
-      .filter(({ status, cheaper, nearby }) => status !== 'alternative' || cheaper || nearby)
-      // Same order as the Velven Match results page: matches, nearby neighbourhoods, cheaper homes.
-      .sort((a, b) => (Number(a.cheaper) * 2 + Number(a.nearby)) - (Number(b.cheaper) * 2 + Number(b.nearby)) || (a.cheaper
-        ? compareCheaperFits(a.result, b.result)
-        : compareMatchOrder(
+      // The same homes as Velven Match shows: its matches (cheaper homes only from the discount
+      // zone, with the "$N below your specified budget" label), then nearby neighbourhoods.
+      .filter(({ status, nearby }) => status !== 'alternative' || nearby)
+      .sort((a, b) => Number(a.nearby) - Number(b.nearby) || compareMatchOrder(
             { status: a.status, apartment: a.result.apartment, score: a.result.rankingScore ?? a.result.matchScore ?? 0, confirmations: a.confirmations },
             { status: b.status, apartment: b.result.apartment, score: b.result.rankingScore ?? b.result.matchScore ?? 0, confirmations: b.confirmations },
             profile,
-          )))
-      .map(({ result, petsUnconfirmed, availableFrom, cheaper, nearby }, order): DiscoverItem | null => {
+          ))
+      .map(({ result, petsUnconfirmed, availableFrom, nearby }, order): DiscoverItem | null => {
         const apartment = this.catalogue.get(result.apartment.id) ?? (result.apartment as unknown as Apartment);
         if (!apartment) return null;
         const record = newIds.get(result.apartment.id);
@@ -307,8 +302,6 @@ export class Discover implements OnInit, OnDestroy {
           savingBadge: this.savingBadge(result, profile),
           budgetNote: nearby
             ? 'In a nearby neighbourhood; everything else fits.'
-            : cheaper
-            ? 'Cheaper than your minimum budget, and it fits your priorities.'
             : (result.budgetExcessUsd ?? 0) > 0
             ? `Matches ${result.satisfiedPriorityCount ?? 0} of your ${rankedPriorities(profile).length} priorities, but exceeds your budget by ${(result.budgetExcessUsd ?? 0).toLocaleString('en-US')}.`
             : '',

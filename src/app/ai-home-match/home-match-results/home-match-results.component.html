@@ -240,23 +240,10 @@
       <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: 'nearby' }"></ng-container>
     </ng-container>
   </ng-container>
-  <ng-container *ngIf="cheaperMatches.length">
-    <header class="results-section-head cheaper">
-      <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-tags"></i></span>
-      <div>
-        <h2>Cheaper homes that fit your priorities</h2>
-        <p>Below your minimum budget<ng-container *ngIf="minimumBudgetLabel"> of <span data-no-translate>{{ minimumBudgetLabel }}</span></ng-container>, most expensive first.</p>
-      </div>
-      <span class="rsh-count" data-no-translate>{{ cheaperMatches.length }}</span>
-    </header>
-    <ng-container *ngFor="let result of cheaperMatches; let i = index">
-      <ng-container *ngTemplateOutlet="card; context: { $implicit: result, index: i, kind: 'cheaper' }"></ng-container>
-    </ng-container>
-  </ng-container>
   <button
     type="button"
     class="alternatives-card"
-    *ngIf="(rankedMatches.length || cheaperMatches.length || neighbourhoodMatches.length) && alternativeMatches.length && !showAlternatives"
+    *ngIf="(rankedMatches.length || neighbourhoodMatches.length) && alternativeMatches.length && !showAlternatives"
     (click)="showAlternatives = true"
   >
     <span class="rsh-icon" aria-hidden="true"><i class="fa-solid fa-shuffle"></i></span>

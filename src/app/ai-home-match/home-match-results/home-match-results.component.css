@@ -1021,9 +1021,6 @@ h1 {
 .results-section-head > div { flex: 1; min-width: 0; }
 .results-section-head .rsh-count { flex: none; min-width: 34px; height: 34px; padding: 0 10px; display: grid; place-items: center; border-radius: 999px; background: #fff; color: #451a8f; font-weight: 800; font-size: 14px; border: 1px solid #e0d5f7; }
 .rsh-icon { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #451a8f; color: #fff; font-size: 17px; }
-.results-section-head.cheaper { background: #effaf4; border-color: #cdeedd; }
-.results-section-head.cheaper .rsh-icon { background: #138a55; }
-.results-section-head.cheaper .rsh-count { color: #138a55; border-color: #cdeedd; }
 .results-section-head.alternatives { background: #fdf3f5; border-color: #f4d6dd; }
 .results-section-head.alternatives .rsh-icon { background: #b4233f; }
 .results-section-head.alternatives .rsh-count { color: #b4233f; border-color: #f4d6dd; }

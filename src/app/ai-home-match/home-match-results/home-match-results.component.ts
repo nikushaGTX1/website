@@ -28,8 +28,6 @@ import {
   fromUsd,
   petListLabel,
   compareMatchOrder,
-  compareCheaperFits,
-  isCheaperFit,
   isNeighbourhoodFit,
   formatBudgetAmount,
   selectedPets,
@@ -292,13 +290,6 @@ export class HomeMatchResultsComponent implements OnChanges {
     return this.matches.every((result) => result.requirement?.mismatches?.some((note) => note.startsWith('Location')));
   }
 
-  /** Alternatives that only miss the minimum budget and fit the priorities: shown on their own. */
-  get cheaperMatches(): HomeMatchResult[] {
-    return this.matches
-      .filter((result) => isCheaperFit(result.requirement, result.satisfiedPriorityCount, this.profile))
-      .sort(compareCheaperFits);
-  }
-
   /**
    * Homes whose only miss is the district: the list continues with them, nearest neighbourhood
    * first, then budget, then points (same order as compareMatchOrder).
@@ -309,13 +300,10 @@ export class HomeMatchResultsComponent implements OnChanges {
 
   get alternativeMatches(): HomeMatchResult[] {
     return this.byStatus('alternative').filter((result) =>
-      !isCheaperFit(result.requirement, result.satisfiedPriorityCount, this.profile) && !isNeighbourhoodFit(result.requirement));
+      !isNeighbourhoodFit(result.requirement));
   }
 
-  /** "$2,000" for the cheaper-homes heading. */
-  get minimumBudgetLabel(): string {
-    return Number(this.profile.budgetMin) > 0 ? formatBudgetAmount(Number(this.profile.budgetMin), this.profile.currency) : '';
-  }
+
   /** Same eligible set as Discover, ordered by preference fit inside each pet-policy group. */
   get rankedMatches(): HomeMatchResult[] {
     return this.matches.filter(result => result.requirement?.status !== 'alternative')

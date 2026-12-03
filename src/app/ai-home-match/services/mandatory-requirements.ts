@@ -467,30 +467,6 @@ function distanceToChosenDistricts(apartment: HomeMatchApartment, profile: HomeM
 }
 
 /**
- * "Cheaper homes that fit your priorities": the only thing wrong is a price under the client's
- * minimum budget, and the home scores on at least half of the ranked priorities (any home when
- * none was ranked). Velven Match lists them above the alternatives and Velven Discover shows the same
- * homes, so both pages count the same apartments.
- */
-export function isCheaperFit(
-  requirement: { status?: RequirementStatus; mismatches?: string[] } | undefined,
-  satisfiedPriorityCount: number | undefined,
-  profile: HomeMatchProfile,
-): boolean {
-  const notes = requirement?.mismatches ?? [];
-  if (requirement?.status !== 'alternative' || !notes.length) return false;
-  if (!notes.every((note) => note.startsWith('Budget:') && note.includes('below your minimum'))) return false;
-  // "Fits your priorities": at least half of the ranked ones (2 of 3, 3 of 5).
-  const ranked = (profile.topPriorities || []).slice(0, 5).length;
-  return !ranked || (satisfiedPriorityCount ?? 0) >= Math.ceil(ranked / 2);
-}
-
-/** Most expensive first (closest to the client's budget). */
-export function compareCheaperFits(a: { apartment: HomeMatchApartment }, b: { apartment: HomeMatchApartment }): number {
-  return Number(b.apartment.price) - Number(a.apartment.price);
-}
-
-/**
  * Inside the budget first; over-budget homes after, the further over the further down, in $50
  * steps ($1-$50 over, then $51-$100...). Inside one step the points decide.
  */
