@@ -19,7 +19,7 @@ type FloorRow = { budget: number; fourOfFive: number; allFive: number };
  *   4 ranked:            all 4 -> allFive, 3 -> fourOfFive (all, or all but one)
  *   3 ranked:            all 3 -> fourOfFive (too few for the deepest discount)
  *   0-2 ranked:          none (too little to call it a strong match)
- * Used for the discount zone and the "$N less than your budget" badge.
+ * Used for the discount zone and the "$N below your specified budget" badge.
  */
 export function matchTier(matchedPriorities: number, rankedPriorities = 5): 'allFive' | 'fourOfFive' | null {
   const ranked = Math.min(Math.max(Math.floor(rankedPriorities), 0), 5);
@@ -60,27 +60,27 @@ export function discountFloorUsd(
 
 /**
  * True when a home cheaper than the client's minimum is still shown as a match: it is well
- * matched (matchTier) and costs at least the floor for the maximum budget.
+ * matched (matchTier) and costs at least the floor for the specified (minimum) budget.
  */
 export function inDiscountZone(
   priceUsd: number,
   minUsd: number | null,
-  maxUsd: number | null,
+  budgetUsd: number | null,
   matchedPriorities: number,
   rankedPriorities = 5,
 ): boolean {
-  if (!(priceUsd > 0) || minUsd === null || !(priceUsd < minUsd) || maxUsd === null) return false;
-  const floor = discountFloorUsd(maxUsd, matchedPriorities, rankedPriorities);
+  if (!(priceUsd > 0) || minUsd === null || !(priceUsd < minUsd) || budgetUsd === null) return false;
+  const floor = discountFloorUsd(budgetUsd, matchedPriorities, rankedPriorities);
   return floor !== null && priceUsd >= floor - 0.005;
 }
 
 /**
- * "$N less than your budget": the maximum budget minus the price, only for well-matched homes
- * (4 of 5 or all 5 ranked priorities, see matchTier) that cost less than the maximum. 0 = no badge.
+ * "$N below your specified budget": the specified budget minus the price, only for well-matched
+ * homes (4 of 5 or all 5 ranked priorities, see matchTier) that cost less. 0 = no badge.
  */
-export function cheaperThanBudgetUsd(priceUsd: number, maxUsd: number | null, matchedPriorities: number, rankedPriorities = 5): number {
-  if (!(priceUsd > 0) || maxUsd === null || !matchTier(matchedPriorities, rankedPriorities)) return 0;
-  const saving = Math.round(maxUsd - priceUsd);
+export function cheaperThanBudgetUsd(priceUsd: number, budgetUsd: number | null, matchedPriorities: number, rankedPriorities = 5): number {
+  if (!(priceUsd > 0) || budgetUsd === null || !matchTier(matchedPriorities, rankedPriorities)) return 0;
+  const saving = Math.round(budgetUsd - priceUsd);
   return saving > 0 ? saving : 0;
 }
 
@@ -96,7 +96,7 @@ export function overBudgetCapUsd(maxUsd: number): number {
   return row?.extraUsd ?? 0;
 }
 
-/** Points for a walk (the one distance scale): 0-3 min 5 · 4-8 min 4 · 9-12 3 · 13-15 2 · 16-18 1. */
+/** Points for a walk (the one distance scale): 0-4 min 5 · 5-8 min 4 · 9-12 3 · 13-15 2 · 16-18 1. */
 export function distancePoints(minutes?: number): number {
   if (minutes === undefined || minutes === null || !Number.isFinite(minutes) || minutes < 0) return 0;
   return MATCH_RANKING_CONFIG.distance.scale.find((row) => minutes <= row.upTo)?.points ?? 0;
@@ -109,4 +109,9 @@ export function distanceMatched(minutes?: number): boolean {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** The client's specified budget for the discount table and the badge: the minimum, else the maximum. */
+export function specifiedBudgetUsd(range: { min: number | null; max: number | null }): number | null {
+  return range.min !== null && range.min > 0 ? range.min : range.max;
 }

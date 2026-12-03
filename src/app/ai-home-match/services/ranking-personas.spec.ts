@@ -102,8 +102,8 @@ test('budget: no price points; over the budget a growing penalty, but the match 
   assert.equal(over.rankingScore, (over.priorityScore ?? 0) - 15); // 3 started $50 steps x 5
 });
 
-test('one distance scale for everything: 5/4/3/2/1/0 at 3/8/12/15/18 minutes', () => {
-  assert.deepEqual([0, 3, 4, 5, 8, 9, 12, 13, 15, 16, 18, 19].map(walkingDistanceScore), [5, 5, 4, 4, 4, 3, 3, 2, 2, 1, 1, 0]);
+test('one distance scale for everything: 5/4/3/2/1/0 at 4/8/12/15/18 minutes', () => {
+  assert.deepEqual([0, 3, 4, 5, 8, 9, 12, 13, 15, 16, 18, 19].map(walkingDistanceScore), [5, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0]);
   const apartment = home(40, { busStopDistanceMinutes: 7, entertainmentDistanceMinutes: 11, cafeDistanceMinutes: 14, restaurantDistanceMinutes: 4, playgroundDistanceMinutes: 16 });
   assert.equal(scorePriority('PublicTransportNearby', apartment, persona), 4); // bus stop
   assert.equal(scorePriority('MetroNearby', apartment, persona), 3); // metro is its own priority (9 min)
@@ -117,11 +117,11 @@ test('one distance scale for everything: 5/4/3/2/1/0 at 3/8/12/15/18 minutes', (
 test('no double counting: a ranked priority replaces the character points for the same feature', () => {
   const athlete = { ...persona, transportation: [], lifestyles: ['Athlete'], apartmentStyle: '', topPriorities: [] as string[] };
   const apartment = home(41, { gymDistanceMinutes: 4, parkDistanceMinutes: 10 });
-  assert.equal(generalScore(apartment, athlete), 4 + 3); // gym 4 min + park 10 min, no weight
+  assert.equal(generalScore(apartment, athlete), 5 + 3); // gym 4 min + park 10 min, no weight
   assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['GymNearby'] }), 3); // gym only via the priority
   assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['GymNearby', 'ParkNearby'] }), 0);
   // A ranked playground no longer switches off the athlete's park points (separate place now).
-  assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['PlaygroundNearby'] }), 7);
+  assert.equal(generalScore(apartment, { ...athlete, topPriorities: ['PlaygroundNearby'] }), 8);
   // Metro ranked: no general metro points on top.
   const metroUser = { ...athlete, lifestyles: [] as string[], transportation: ['Metro'] };
   assert.equal(generalScore(home(42, { metroDistanceMinutes: 3 }), metroUser), 5);
@@ -252,10 +252,10 @@ test('student near their own university: only the saved walk to that university 
   const otherReasons = explainHomeMatch(far, student);
   assert.ok(!otherReasons.some((item) => item.title === 'University' || item.title === 'Your university'));
 
-  // Standard scale and weights, like every priority: 4 min -> 4 points x5 as the 1st priority.
+  // Standard scale and weights, like every priority: 4 min -> 5 points x5 as the 1st priority.
   const first = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, student).priorityBreakdown?.[0];
   assert.equal(first?.multiplier, 5);
-  assert.equal(first?.weightedPoints, 20);
+  assert.equal(first?.weightedPoints, 25);
   const second = applyPriorityScoring({ apartment: near, matchScore: 60 } as HomeMatchResult, { ...student, topPriorities: ['QuietStreet', 'UniversityNearby'] }).priorityBreakdown?.[1];
   assert.equal(second?.multiplier, 4);
   const unranked = { ...student, topPriorities: ['QuietStreet'] };

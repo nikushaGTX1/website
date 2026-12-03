@@ -16,7 +16,7 @@ import { HomeMatchResult } from '../ai-home-match/models/home-match-result';
 import { HomeMatchService } from '../ai-home-match/services/home-match.service';
 import { answerLabel, answerList, bedroomsLabel } from '../ai-home-match/services/answer-labels';
 import { budgetRangeUsd, compareCheaperFits, compareMatchOrder, evaluateMandatoryRequirements, formatBudgetAmount, fromUsd, isCheaperFit, isNeighbourhoodFit, selectedPets } from '../ai-home-match/services/mandatory-requirements';
-import { cheaperThanBudgetUsd } from '../ai-home-match/services/match-ranking';
+import { cheaperThanBudgetUsd, specifiedBudgetUsd } from '../ai-home-match/services/match-ranking';
 import { hasPrivateParking, rankedPriorities } from '../ai-home-match/services/priority-scoring';
 import type { HomeMatchApartment } from '../ai-home-match/models/home-match-result';
 import { ApartmentService } from '../services/apartment.service';
@@ -49,7 +49,7 @@ interface DiscoverItem {
   reasons: LifestyleInsight[];
   /** Over the budget: "Matches 3 of your 5 priorities, but exceeds your budget by $120." */
   budgetNote?: string;
-  /** "$400 less than your budget" (4+ priorities matched, cheaper than the maximum). */
+  /** "$400 below your specified budget" (4+ priorities matched, cheaper than the minimum budget). */
   savingBadge?: string;
 }
 
@@ -317,12 +317,12 @@ export class Discover implements OnInit, OnDestroy {
       .filter((item): item is DiscoverItem => !!item);
   }
 
-  /** "$400 less than your budget": 4+ ranked priorities matched and cheaper than the maximum. */
+  /** "$400 below your specified budget": 4+ ranked priorities matched and cheaper than the minimum budget. */
   private savingBadge(result: HomeMatchResult, profile: HomeMatchProfile): string {
-    const { max } = budgetRangeUsd(profile, this.currency.rates);
-    const saving = cheaperThanBudgetUsd(Number(result.apartment.price), max, result.matchedPriorityCount ?? 0, rankedPriorities(profile).length);
+    const budget = specifiedBudgetUsd(budgetRangeUsd(profile, this.currency.rates));
+    const saving = cheaperThanBudgetUsd(Number(result.apartment.price), budget, result.matchedPriorityCount ?? 0, rankedPriorities(profile).length);
     if (!saving) return '';
-    return formatBudgetAmount(fromUsd(saving, profile.currency, this.currency.rates), profile.currency) + ' less than your budget';
+    return formatBudgetAmount(fromUsd(saving, profile.currency, this.currency.rates), profile.currency) + ' below your specified budget';
   }
 
   // ---------- Lists ----------

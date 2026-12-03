@@ -2646,7 +2646,7 @@ const GEORGIAN_RULES: GeorgianRule[] = [
       return `${match[1]} ბინა მინიმუმ ${match[2]}-თვიან ქირას მოითხოვს${match[3] ? `, თქვენ აირჩიეთ ${stay[match[3]] || match[3]}` : ''}`;
     },
   },
-  { pattern: /^([$₾€][\d,]+) less than your budget$/i, translate: (m) => `თქვენს ბიუჯეტზე ${m[1]}-ით იაფი` },
+  { pattern: /^([$₾€][\d,]+) below your specified budget$/i, translate: (m) => `მითითებულ ბიუჯეტზე ${m[1]}-ით იაფი` },
   { pattern: /^(\d+) homes? (?:are|is) in other neighbourhoods$/i, translate: (m) => `${m[1]} ბინა სხვა უბანშია` },
   { pattern: /^(\d+) homes? costs? less than your minimum budget(?: of (.+))?$/i, translate: (m) => `${m[1]} ბინა თქვენს მინიმალურ ბიუჯეტზე${m[2] ? ` (${m[2]})` : ''} იაფია` },
   { pattern: /^(\d+) homes? costs? more than your budget allows$/i, translate: (m) => `${m[1]} ბინა ბიუჯეტზე ძვირია` },

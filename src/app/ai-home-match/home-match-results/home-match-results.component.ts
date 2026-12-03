@@ -21,7 +21,7 @@ import {
   everydayServicesMinutes,
 } from '../services/priority-scoring';
 import { answerLabel, answerList, bedroomsLabel } from '../services/answer-labels';
-import { cheaperThanBudgetUsd } from '../services/match-ranking';
+import { cheaperThanBudgetUsd, specifiedBudgetUsd } from '../services/match-ranking';
 import {
   evaluateMandatoryRequirements,
   budgetRangeUsd,
@@ -496,14 +496,14 @@ export class HomeMatchResultsComponent implements OnChanges {
 
   /** Over-budget homes: "Matches 3 of your 5 priorities, but exceeds your budget by $120." */
   /**
-   * "$400 less than your budget": homes matching 4+ ranked priorities that cost less than the
-   * maximum budget (match-ranking.ts). Empty when there is nothing to show.
+   * "$400 below your specified budget": homes matching 4+ ranked priorities that cost less than the
+   * minimum budget (match-ranking.ts). Empty when there is nothing to show.
    */
   savingBadge(result: HomeMatchResult): string {
-    const { max } = budgetRangeUsd(this.profile, this.currency.rates);
-    const saving = cheaperThanBudgetUsd(Number(result.apartment.price), max, result.matchedPriorityCount ?? 0, rankedPriorities(this.profile).length);
+    const budget = specifiedBudgetUsd(budgetRangeUsd(this.profile, this.currency.rates));
+    const saving = cheaperThanBudgetUsd(Number(result.apartment.price), budget, result.matchedPriorityCount ?? 0, rankedPriorities(this.profile).length);
     if (!saving) return '';
-    return `${formatBudgetAmount(fromUsd(saving, this.profile.currency, this.currency.rates), this.profile.currency)} less than your budget`;
+    return `${formatBudgetAmount(fromUsd(saving, this.profile.currency, this.currency.rates), this.profile.currency)} below your specified budget`;
   }
 
   budgetNote(result: HomeMatchResult): string {

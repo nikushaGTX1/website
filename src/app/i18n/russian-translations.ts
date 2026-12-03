@@ -1572,7 +1572,7 @@ const RUSSIAN_RULES: RussianRule[] = [
     pattern: /^Matches (\d+) of your (\d+) priorities, but exceeds your budget by \$([\d,]+)\.$/i,
     translate: (match) => `Совпадает с ${match[1]} из ${match[2]} ваших приоритетов, но дороже бюджета на $${match[3]}.`,
   },
-  { pattern: /^([$₾€][\d,]+) less than your budget$/i, translate: (match) => `На ${match[1]} дешевле вашего бюджета` },
+  { pattern: /^([$₾€][\d,]+) below your specified budget$/i, translate: (match) => `На ${match[1]} дешевле указанного бюджета` },
   {
     pattern: /^(\d+) homes? (?:require|requires) a (\d+)-month lease(?:, you chose (.+))?$/i,
     translate: (match) => {

@@ -2,8 +2,9 @@ import { DogSize, HomeMatchProfile, PetKind } from '../models/home-match-profile
 import { listingHomeType, wantedHomeTypes } from '../../utils/listing-home-type';
 import { HomeMatchApartment } from '../models/home-match-result';
 import { answerLabel, selectedBedrooms } from './answer-labels';
-import { inDiscountZone, overBudgetCapUsd } from './match-ranking';
-import { matchedPriorityCount, rankedPriorities } from './priority-scoring';
+import { inDiscountZone, matchTier, overBudgetCapUsd } from './match-ranking';
+import { MATCH_RANKING_CONFIG } from './match-ranking.config';
+import { chosenUniversityMinutes, matchedPriorityCount, rankedPriorities } from './priority-scoring';
 
 /**
  * Velven Match pipeline:
@@ -87,6 +88,13 @@ function displayDistrict(value: string): string {
 
 type Check = 'pass' | 'fail' | 'unknown';
 
+/** Within nearUniversityMinutes' walk (measured at upload) of the university the student chose. */
+export function nearOwnUniversity(apartment: HomeMatchApartment, profile: HomeMatchProfile): boolean {
+  if (profile.studentUniversityMode !== 'NearUniversity' || !profile.studentUniversityId) return false;
+  const minutes = chosenUniversityMinutes(apartment, profile);
+  return minutes !== undefined && minutes <= MATCH_RANKING_CONFIG.nearUniversityMinutes;
+}
+
 function checkLocation(apartment: HomeMatchApartment, profile: HomeMatchProfile): Check {
   if (profile.locationFlexible) return 'pass';
   const wanted = profile.districts
@@ -98,6 +106,9 @@ function checkLocation(apartment: HomeMatchApartment, profile: HomeMatchProfile)
 
   const district = normalizeDistrict(apartment.district);
   if (district && wanted.includes(district)) return 'pass';
+  // A student who wants to live near their own university: a home within a short walk of that
+  // campus fits, whichever district it is in (Saburtalo chosen, Ilia University is in Vake).
+  if (nearOwnUniversity(apartment, profile)) return 'pass';
   // A listing in another named area (e.g. "ლისი" for a Vake search) is outside the search.
 
   if (polygon?.coordinates?.[0]?.length) {
@@ -390,7 +401,8 @@ export function compareMatchOrder(
     if (item.status === 'alternative') return 2;
     if (item.status !== 'confirm') return 0;
     // Only "above your maximum" to note: same group as the exact matches.
-    return item.confirmations && item.confirmations.every((note) => note.startsWith('Budget:')) ? 0 : 1;
+    // Only "above your maximum" or "in a nearby neighbourhood" to note: same group as exact matches.
+    return item.confirmations && item.confirmations.every((note) => note.startsWith('Budget:') || note.startsWith('Location:')) ? 0 : 1;
   };
   return (
     // The chosen neighbourhood is the strictest order: a high score never lifts a home from a
@@ -413,6 +425,8 @@ export function compareMatchOrder(
 export function locationRank(apartment: HomeMatchApartment, profile: HomeMatchProfile): number {
   const check = checkLocation(apartment, { ...profile, locationFlexible: false });
   if (check === 'pass') return 0;
+  // A perfect match next door competes with the chosen neighbourhood's homes.
+  if (check === 'fail' && isNearbyPerfectMatch(apartment, profile)) return 0;
   if (check === 'unknown') return 1;
   // Outside the chosen districts: the closer to them, the higher (Didube first, then
   // Saburtalo before Lisi), not in an arbitrary order.
@@ -492,6 +506,17 @@ export function budgetRank(apartment: HomeMatchApartment, profile: HomeMatchProf
  * its list with them (nearest district first, then budget, then points) instead of hiding them
  * among the alternatives; Velven Discover shows the same homes.
  */
+/**
+ * A home in another neighbourhood that matches all of the client's ranked priorities, in a
+ * neighbourhood next to a chosen one (district centres within nearbyPerfectMatchKm): it is ranked
+ * with the chosen neighbourhood's homes, so the best overall match wins.
+ */
+export function isNearbyPerfectMatch(apartment: HomeMatchApartment, profile: HomeMatchProfile): boolean {
+  const km = distanceToChosenDistricts(apartment, profile);
+  if (km === undefined || km > MATCH_RANKING_CONFIG.nearbyPerfectMatchKm) return false;
+  return matchTier(matchedPriorityCount(apartment, profile), rankedPriorities(profile).length) === 'allFive';
+}
+
 export function isNeighbourhoodFit(requirement: { status?: RequirementStatus; mismatches?: string[] } | undefined): boolean {
   const notes = requirement?.mismatches ?? [];
   return requirement?.status === 'alternative' && notes.length > 0 && notes.every((note) => note.startsWith('Location:'));
@@ -620,9 +645,14 @@ export function evaluateMandatoryRequirements(
       .map(displayDistrict)
       .join(', ');
     const actual = apartment.district ? displayDistrict(apartment.district) : 'another area';
-    mismatches.push(
-      wanted ? `Location: ${actual}, not ${wanted}` : `Location: ${actual}, outside your selected map area`,
-    );
+    if (wanted && isNearbyPerfectMatch(apartment, profile)) {
+      // Everything the client ranked is here, one neighbourhood over: a match, with a note.
+      confirmations.push(`Location: ${actual}, next to ${wanted}`);
+    } else {
+      mismatches.push(
+        wanted ? `Location: ${actual}, not ${wanted}` : `Location: ${actual}, outside your selected map area`,
+      );
+    }
   } else if (location === 'unknown') {
     confirmations.push('Location could not be verified');
   }
@@ -656,9 +686,9 @@ export function evaluateMandatoryRequirements(
   const money = (usd: number) => formatBudgetAmount(fromUsd(usd, profile.currency, rates), profile.currency);
   let overBudgetUsd = 0;
   // Discount zone: cheaper than the minimum, but well matched (4 of 5 or all 5 ranked priorities) and costs at
-  // least the floor for the budget (match-ranking.config.ts): shown as a match.
+  // least the floor for the specified (minimum) budget (match-ranking.config.ts): shown as a match.
   const discounted = price > 0 && budget.min !== null && price < budget.min &&
-    inDiscountZone(price, budget.min, budget.max, matchedPriorityCount(apartment, profile), rankedPriorities(profile).length);
+    inDiscountZone(price, budget.min, budget.min, matchedPriorityCount(apartment, profile), rankedPriorities(profile).length);
   if (price > 0 && budget.min !== null && price < budget.min && !discounted) {
     mismatches.push(
       `Budget: ${money(price)} is below your minimum of ${formatBudgetAmount(Number(profile.budgetMin), profile.currency)}`,

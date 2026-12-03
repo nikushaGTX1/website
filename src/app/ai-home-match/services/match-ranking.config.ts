@@ -3,13 +3,14 @@
  * priority-scoring.ts and mandatory-requirements.ts.
  *
  * All amounts are USD (listing prices are stored in USD; a budget typed in GEL/EUR is converted
- * first). "Budget" means the client's maximum budget.
+ * first). "Specified budget" means the client's minimum budget (their maximum when they gave no
+ * minimum); "over budget" means above the maximum.
  */
 export const MATCH_RANKING_CONFIG = {
   /**
    * Discount zone: homes cheaper than the client's minimum budget are normally not shown, but a
    * home that matches the client's priorities well is shown down to these floors.
-   *   budget          the client's maximum budget
+   *   budget          the client's specified (minimum) budget
    *   fourOfFive      lowest price shown when 4 of the 5 ranked priorities match
    *   allFive         lowest price shown when all 5 match
    * Budgets between rows are interpolated linearly. Below the first row the first row's ratios are
@@ -24,7 +25,7 @@ export const MATCH_RANKING_CONFIG = {
     { budget: 3000, fourOfFive: 2400, allFive: 2100 },
   ],
 
-  // "Well matched" (discount zone and the "$N less than your budget" badge): 4 of 5 or all 5 ranked
+  // "Well matched" (discount zone and the "$N below your specified budget" badge): 4 of 5 or all 5 ranked
   // priorities; a client who ranked 4: 3 or all 4; ranked 3: all 3 (only the 4-of-5 floor). See matchTier.
 
   overBudget: {
@@ -46,12 +47,25 @@ export const MATCH_RANKING_CONFIG = {
     ],
   },
 
+  /**
+   * Nearby neighbourhoods come after the chosen one, except a home that matches all of the client's
+   * ranked priorities in a neighbourhood whose centre is within this distance of a chosen one: it
+   * is ranked with the chosen neighbourhood's homes and can be first.
+   */
+  nearbyPerfectMatchKm: 4,
+
+  /**
+   * A student who wants to live near their own university also gets homes within this walk of it
+   * (measured at upload), even outside the districts they chose.
+   */
+  nearUniversityMinutes: 15,
+
   distance: {
     /** A walk this short or shorter counts as a matched distance priority. */
     matchedWithinMinutes: 8,
     /** Points by walking minutes: the first row whose `upTo` the walk fits. Farther or unknown: 0. */
     scale: [
-      { upTo: 3, points: 5 },
+      { upTo: 4, points: 5 },
       { upTo: 8, points: 4 },
       { upTo: 12, points: 3 },
       { upTo: 15, points: 2 },

@@ -395,7 +395,7 @@ export function applyPriorityScoring(result: HomeMatchResult, profile: HomeMatch
     priorityCoverageBonus: coverageBonus,
     // For the card: "Matches 3 of your 5 priorities, but exceeds your budget by $120."
     satisfiedPriorityCount: rawScores.filter((score) => score > 0).length,
-    // Discount zone and "$N less than your budget" badge (match-ranking.ts).
+    // Discount zone and "$N below your specified budget" badge (match-ranking.ts).
     matchedPriorityCount: matched,
     budgetExcessUsd: excess,
   };

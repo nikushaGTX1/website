@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { EMPTY_HOME_MATCH_PROFILE, HomeMatchProfile } from '../models/home-match-profile';
 import { HomeMatchApartment, HomeMatchResult } from '../models/home-match-result';
 import { MATCH_RANKING_CONFIG } from './match-ranking.config';
-import { cheaperThanBudgetUsd, discountFloorUsd, inDiscountZone, matchTier, overBudgetCapUsd, overBudgetPenalty } from './match-ranking';
+import { cheaperThanBudgetUsd, discountFloorUsd, inDiscountZone, matchTier, overBudgetCapUsd, overBudgetPenalty, specifiedBudgetUsd } from './match-ranking';
 import { compareMatchOrder, evaluateMandatoryRequirements, isNeighbourhoodFit, withinBudgetCeiling } from './mandatory-requirements';
 import { applyPriorityScoring } from './priority-scoring';
 
@@ -88,7 +88,7 @@ test('over budget: the cap cuts homes off', () => {
   assert.equal(withinBudgetCeiling(2301, profile, rates), false);
 });
 
-test('badge: "$N less than your budget" only for well-matched homes cheaper than the maximum', () => {
+test('badge: "$N below your specified budget" only for well-matched homes cheaper than the specified budget', () => {
   assert.equal(cheaperThanBudgetUsd(700, 1000, 4), 300);
   assert.equal(cheaperThanBudgetUsd(600, 1000, 5), 400);
   assert.equal(cheaperThanBudgetUsd(700, 1000, 3), 0); // not well matched
@@ -174,11 +174,47 @@ test('over budget: a great match a little over beats a weak one at the budget; f
 
 test('neighbouring districts come last, nearest first, each ranked the same way', () => {
   const ids = listed([
-    perfect(31, { district: 'Gldani' }),
+    perfect(31, { district: 'Gldani' }), // all 5, but far away: last
     weak(32, { district: 'Saburtalo' }),
-    perfect(33, { district: 'Saburtalo', price: 650 }), // discount zone works there too
+    perfect(33, { district: 'Saburtalo', price: 650 }), // all 5 next door (and in the discount zone): can be first
     weak(34),
     perfect(35, { district: 'Saburtalo', price: 1250 }), // over the cap: not shown anywhere
   ]);
-  assert.deepEqual(ids, [34, 33, 32, 31]);
+  assert.deepEqual(ids, [33, 34, 32, 31]);
+});
+
+test('a perfect match next door is a match with a note; a weaker one stays a nearby alternative', () => {
+  const next = evaluateMandatoryRequirements(perfect(36, { district: 'Saburtalo' }), client, rates);
+  assert.notEqual(next.status, 'alternative');
+  assert.ok(next.confirmations.some((note) => note.startsWith('Location: Saburtalo, next to')));
+  const weaker = evaluateMandatoryRequirements(weak(37, { district: 'Saburtalo' }), client, rates);
+  assert.equal(weaker.status, 'alternative');
+  assert.equal(evaluateMandatoryRequirements(perfect(38, { district: 'Gldani' }), client, rates).status, 'alternative');
+});
+
+test('the specified budget is the minimum: floors and the badge come from it', () => {
+  const range = { ...client, budgetMin: 1000, budgetMax: 1500 };
+  // Floors from $1,000 (all 5: $600), not from the $1,500 maximum (all 5: $975).
+  assert.deepEqual(listed([perfect(51, { price: 600 }), perfect(52, { price: 599 })], range), [51]);
+  assert.equal(specifiedBudgetUsd({ min: 1000, max: 1500 }), 1000);
+  assert.equal(specifiedBudgetUsd({ min: null, max: 1500 }), 1500); // no minimum: the maximum
+  // Badge: $1,000 - $600 = $400 below the specified budget; none inside the range.
+  assert.equal(cheaperThanBudgetUsd(600, 1000, 5), 400);
+  assert.equal(cheaperThanBudgetUsd(1200, 1000, 5), 0);
+});
+
+test('a student who wants to be near their university gets homes near it in other districts', async () => {
+  const { explainHomeMatch } = await import('./match-explanations');
+  const student: HomeMatchProfile = {
+    ...client, districts: ['Saburtalo'], lifestyles: ['Student'], studentUniversityMode: 'NearUniversity', studentUniversityId: 'iliauni',
+  };
+  const near = weak(61, { district: 'Vake', destinationWalkingMinutes: JSON.stringify({ 'university:iliauni': 6 }) });
+  const far = weak(62, { district: 'Vake', destinationWalkingMinutes: JSON.stringify({ 'university:iliauni': 25 }) });
+  assert.notEqual(evaluateMandatoryRequirements(near, student, rates).status, 'alternative'); // Vake, 6 min from Ilia
+  assert.equal(evaluateMandatoryRequirements(far, student, rates).status, 'alternative'); // Vake, 25 min: outside
+  // Without the "near my university" answer, Vake stays outside a Saburtalo search.
+  assert.equal(evaluateMandatoryRequirements(near, { ...student, studentUniversityMode: 'NearMetro' }, rates).status, 'alternative');
+  // A 25-minute walk is not listed as a reason the home fits.
+  assert.ok(!explainHomeMatch(far, student).some((item) => item.title === 'Your university'));
+  assert.ok(explainHomeMatch(near, student).some((item) => item.title === 'Your university'));
 });

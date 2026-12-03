@@ -74,7 +74,7 @@ export function explainHomeMatch(
           icon: 'fa-square-parking',
         }
       : undefined;
-  /** "Your university · 12 min" when the student chose a university (within a 30 min walk). */
+  /** "Your university · 12 min" when the student chose a university (within an 18 min walk: farther is not a reason it fits). */
   // Named after the university the student chose ("Ilia State University"), never another one.
   const chosenName = universityName(
     UNIVERSITY_CHOICES.find((choice) => choice.id === p.studentUniversityId),
@@ -82,7 +82,7 @@ export function explainHomeMatch(
   );
   const chosenUniversity = (): LifestyleInsight | undefined => {
     const minutes = chosenUniversityMinutes(apartment, p);
-    return minutes !== undefined && minutes <= 30
+    return minutes !== undefined && minutes <= 18
       ? { title: 'Your university', reason: chosenName || 'For your studies', icon: 'fa-graduation-cap', meta: `${Math.round(minutes)} min` }
       : undefined;
   };
